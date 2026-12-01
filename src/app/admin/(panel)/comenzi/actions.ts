@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import { ORDER_STATUSES } from "@/lib/admin/orders";
 import { countLabel } from "@/lib/format";
 import { requireAdmin } from "@/lib/auth/session";
+import { autoInvoice, issueInvoice, resolveUncertain, reverseInvoice } from "@/lib/invoicing";
 
 const VALID = new Set<string>(ORDER_STATUSES.map((s) => s.key));
 const RELEASES_STOCK = new Set(["cancelled", "refunded", "failed"]);
@@ -17,12 +18,14 @@ export async function updateOrderStatus(orderId: number, form: FormData) {
   const restock = form.get("restock") === "on";
   if (!VALID.has(status)) redirect(`/admin/comenzi/${orderId}/?eroare=status`);
 
+  let completedNow = false;
   await db.transaction(async (tx) => {
     const order = await tx.query.orders.findFirst({
       where: eq(schema.orders.id, orderId),
       with: { items: true },
     });
     if (!order || order.status === status) return;
+    completedNow = status === "completed";
 
     const now = new Date();
     await tx
@@ -83,7 +86,50 @@ export async function updateOrderStatus(orderId: number, form: FormData) {
         .join(" "),
     });
   });
+  if (completedNow) await autoInvoice(orderId, "completed");
   redirect(`/admin/comenzi/${orderId}/?salvat=1`);
+}
+
+/** Emite factura manual (sau o reemite după o eroare). */
+export async function issueInvoiceAction(orderId: number) {
+  const admin = await requireAdmin(["owner", "orders"]);
+  const r = await issueInvoice(orderId, { by: admin.name });
+  redirect(
+    `/admin/comenzi/${orderId}/?${r.ok ? "factura=emisa" : `eroare_factura=${encodeURIComponent(r.reason)}`}`,
+  );
+}
+
+export async function reverseInvoiceAction(orderId: number, invoiceId: number, form: FormData) {
+  const admin = await requireAdmin(["owner", "orders"]);
+  if (form.get("confirm") !== "on") {
+    redirect(
+      `/admin/comenzi/${orderId}/?eroare_factura=${encodeURIComponent("Bifează confirmarea pentru stornare.")}`,
+    );
+  }
+  const r = await reverseInvoice(invoiceId, admin.name);
+  redirect(
+    `/admin/comenzi/${orderId}/?${r.ok ? "factura=stornata" : `eroare_factura=${encodeURIComponent(r.reason)}`}`,
+  );
+}
+
+/** Factură „incertă”: după verificarea în SmartBill. */
+export async function resolveInvoiceAction(orderId: number, invoiceId: number, form: FormData) {
+  const admin = await requireAdmin(["owner", "orders"]);
+  const series = String(form.get("series") ?? "")
+    .trim()
+    .toUpperCase();
+  const number = String(form.get("number") ?? "").trim();
+  if (form.get("outcome") === "found") {
+    if (!series || !/^\d{1,10}$/.test(number)) {
+      redirect(
+        `/admin/comenzi/${orderId}/?eroare_factura=${encodeURIComponent("Completează seria și numărul facturii din SmartBill.")}`,
+      );
+    }
+    await resolveUncertain(invoiceId, admin.name, { found: true, series, number });
+  } else {
+    await resolveUncertain(invoiceId, admin.name, { found: false });
+  }
+  redirect(`/admin/comenzi/${orderId}/`);
 }
 
 export async function addOrderNote(orderId: number, form: FormData) {

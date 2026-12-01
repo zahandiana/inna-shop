@@ -25,10 +25,14 @@ export const STATUS_TONE: Record<string, string> = {
 };
 export type OrderStatus = (typeof ORDER_STATUSES)[number]["key"];
 
+/** Comenzi cu factura refuzată sau incertă (de rezolvat). */
+const invoiceProblem = sql`exists (select 1 from invoices i where i.order_id = ${orders.id} and i.kind = 'invoice' and i.status in ('failed', 'uncertain'))`;
+
 export async function listAdminOrders(f: {
   q?: string;
   status?: string;
   withdrawal?: boolean;
+  invoiceIssues?: boolean;
   page: number;
 }) {
   const conds: (SQL | undefined)[] = [];
@@ -45,6 +49,7 @@ export async function listAdminOrders(f: {
   }
   if (f.status) conds.push(eq(orders.status, f.status));
   if (f.withdrawal) conds.push(isNotNull(orders.withdrawalRequestedAt));
+  if (f.invoiceIssues) conds.push(invoiceProblem);
   const where = and(...conds);
   const [items, [{ total }]] = await Promise.all([
     db
@@ -60,6 +65,9 @@ export async function listAdminOrders(f: {
         createdAt: orders.createdAt,
         source: orders.source,
         withdrawalRequestedAt: orders.withdrawalRequestedAt,
+        invoice: sql<
+          string | null
+        >`(select case when i.status = 'issued' then i.series || ' ' || i.number else i.status end from invoices i where i.order_id = ${orders.id} and i.kind = 'invoice' order by i.id desc limit 1)`,
         itemCount: sql<number>`(select coalesce(sum(quantity), 0)::int from order_items oi where oi.order_id = ${orders.id})`,
       })
       .from(orders)
@@ -79,6 +87,7 @@ export async function getAdminOrder(id: number) {
       items: { orderBy: asc(schema.orderItems.id) },
       notes: { orderBy: desc(schema.orderNotes.id) },
       customer: { columns: { id: true, email: true } },
+      invoices: { orderBy: desc(schema.invoices.id) },
     },
   });
 }
@@ -87,6 +96,7 @@ export async function getOrderCounts() {
   const [r] = await db
     .select({
       toProcess: sql<number>`count(*) filter (where ${orders.status} = 'processing')::int`,
+      invoiceIssues: sql<number>`count(*) filter (where ${invoiceProblem})::int`,
       withdrawals: sql<number>`count(*) filter (where ${orders.withdrawalRequestedAt} is not null and ${orders.status} not in ('cancelled','refunded'))::int`,
     })
     .from(orders);

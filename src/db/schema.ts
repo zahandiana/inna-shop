@@ -357,6 +357,45 @@ export const orderNotes = pgTable("order_notes", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * Facturi emise prin programul de facturare (SmartBill). O comandă are cel mult o
+ * factură activă (status issued); o factură stornată rămâne în istoric, iar storno-ul
+ * are propriul rând cu kind = "storno".
+ */
+export const invoices = pgTable(
+  "invoices",
+  {
+    id: serial("id").primaryKey(),
+    orderId: integer("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "restrict" }),
+    provider: varchar("provider", { length: 30 }).notNull(),
+    /** invoice | storno */
+    kind: varchar("kind", { length: 20 }).notNull().default("invoice"),
+    /** pending | issued | failed | uncertain (SmartBill n-a răspuns; de verificat) | reversed */
+    status: varchar("status", { length: 20 }).notNull(),
+    series: varchar("series", { length: 30 }),
+    number: varchar("number", { length: 30 }),
+    total: money("total"),
+    /** Pentru storno: factura stornată. */
+    reversesId: integer("reverses_id"),
+    attempts: integer("attempts").notNull().default(0),
+    error: text("error"),
+    /** Ce s-a trimis la furnizor (fără chei), pentru verificări. */
+    request: jsonb("request"),
+    issuedAt: timestamp("issued_at", { withTimezone: true }),
+    emailedAt: timestamp("emailed_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    index("invoices_order_idx").on(t.orderId),
+    index("invoices_status_idx").on(t.status),
+    uniqueIndex("invoices_one_active_idx")
+      .on(t.orderId)
+      .where(sql`${t.kind} = 'invoice' and ${t.status} in ('pending', 'issued', 'uncertain')`),
+  ],
+);
+
 export const coupons = pgTable("coupons", {
   id: serial("id").primaryKey(),
   wpId: integer("wp_id").unique(),
@@ -578,6 +617,7 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
   customer: one(customers, { fields: [orders.customerId], references: [customers.id] }),
   items: many(orderItems),
   notes: many(orderNotes),
+  invoices: many(invoices),
 }));
 
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({
@@ -587,6 +627,10 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
     fields: [orderItems.variantId],
     references: [productVariants.id],
   }),
+}));
+
+export const invoicesRelations = relations(invoices, ({ one }) => ({
+  order: one(orders, { fields: [invoices.orderId], references: [orders.id] }),
 }));
 
 export const orderNotesRelations = relations(orderNotes, ({ one }) => ({

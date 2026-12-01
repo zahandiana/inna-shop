@@ -14,6 +14,9 @@ export async function getOrderByKey(number: string, key: string) {
       withdrawalOpen: sql<boolean>`case when ${schema.orders.completedAt} is not null
         then ${schema.orders.completedAt} > now() - interval '14 days'
         else ${schema.orders.createdAt} > now() - interval '21 days' end`.as("withdrawal_open"),
+      hasInvoice:
+        sql<boolean>`exists (select 1 from invoices i where i.order_id = ${schema.orders.id}
+        and i.kind = 'invoice' and i.status = 'issued')`.as("has_invoice"),
     },
     with: { items: { orderBy: asc(schema.orderItems.id) } },
   });

@@ -23,10 +23,20 @@ function getTransport() {
   return transport;
 }
 
-export async function sendMail(msg: { to: string; subject: string; text: string; html?: string }) {
+export type MailAttachment = { filename: string; content: Buffer; contentType?: string };
+
+export async function sendMail(msg: {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  attachments?: MailAttachment[];
+}) {
   const t = getTransport();
   if (!t) {
-    console.info(`[mail] (SMTP neconfigurat) către ${msg.to}: ${msg.subject}`);
+    console.info(
+      `[mail] (SMTP neconfigurat) către ${msg.to}: ${msg.subject}${msg.attachments?.length ? ` [+${msg.attachments.map((a) => a.filename).join(", ")}]` : ""}`,
+    );
     return false;
   }
   try {

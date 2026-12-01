@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import type { Address } from "@/db/schema";
+import { InvoicePanel } from "@/components/admin/invoice-panel";
 import { getAdminOrder, ORDER_STATUSES, STATUS_TONE } from "@/lib/admin/orders";
 import { requireAdmin } from "@/lib/auth/session";
 import { STATUS_LABEL } from "@/lib/checkout/orders";
@@ -181,6 +182,22 @@ async function OrderDetail({ params, searchParams }: Props) {
             </form>
           </section>
 
+          <InvoicePanel
+            orderId={o.id}
+            orderStatus={o.status}
+            source={o.source}
+            invoices={o.invoices}
+            legacy={smartbill}
+            error={typeof sp.eroare_factura === "string" ? sp.eroare_factura : undefined}
+            flash={
+              sp.factura === "emisa"
+                ? "Factura a fost emisă."
+                : sp.factura === "stornata"
+                  ? "Factura a fost stornată."
+                  : undefined
+            }
+          />
+
           <section className="bg-porcelain flex flex-col gap-2 rounded-[1.5rem] p-6 text-sm shadow-[inset_0_0_0_1px_var(--color-lichen)]">
             <h2 className="text-lg font-semibold">Plată</h2>
             <p>{o.paymentMethodTitle ?? "—"}</p>
@@ -190,11 +207,6 @@ async function OrderDetail({ params, searchParams }: Props) {
             {o.transactionId || netopia?.ntpID ? (
               <p className="text-moss">Tranzacție NETOPIA: {o.transactionId ?? netopia?.ntpID}</p>
             ) : null}
-            {smartbill.map(([k, v]) => (
-              <p key={k} className="text-moss">
-                {k.replace(/^_/, "")}: {String(v)}
-              </p>
-            ))}
           </section>
 
           <section className="bg-porcelain flex flex-col gap-3 rounded-[1.5rem] p-6 shadow-[inset_0_0_0_1px_var(--color-lichen)]">

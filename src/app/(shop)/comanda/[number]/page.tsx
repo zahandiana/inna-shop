@@ -112,6 +112,14 @@ async function Order({ params, searchParams }: Props) {
             </dd>
           </div>
         </dl>
+        {order.hasInvoice ? (
+          <a
+            href={`/comanda/${encodeURIComponent(order.number)}/factura/?cheie=${encodeURIComponent(key)}`}
+            className="capsule mt-4 inline-flex h-10 items-center px-4 text-sm font-medium shadow-[inset_0_0_0_1px_var(--color-lichen)]"
+          >
+            Descarcă factura (PDF)
+          </a>
+        ) : null}
       </section>
 
       <section className="grid gap-4 sm:grid-cols-2">

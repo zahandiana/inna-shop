@@ -160,3 +160,27 @@ drizzle/               migrări SQL generate
 4. Admin: produse, comenzi, stocuri
 5. Căutare, filtre, sitemap.xml, e-mailuri tranzacționale
 6. Lansare: migrare finală, schimbare DNS, revocare chei WordPress
+
+## Facturare (SmartBill)
+
+Facturarea e pregătită complet și pornește singură când completezi în `.env`
+`SMARTBILL_EMAIL`, `SMARTBILL_TOKEN`, `SMARTBILL_CIF` și `SMARTBILL_SERIES`.
+Până atunci comenzile merg normal, iar în admin apare că facturarea nu e conectată.
+
+- **Când se emite:** plata cu cardul → la confirmarea NETOPIA (`INVOICE_AUTO_CARD=paid`);
+  ramburs → când comanda trece în „Finalizată” (`INVOICE_AUTO_COD=completed`, sau `placed` / `off`).
+  Se poate emite și manual din pagina comenzii.
+- **Ce conține:** produsele cu prețuri cu TVA inclus, transportul ca serviciu, firma cu CUI și
+  Reg. Com. dacă clientul a cerut factură pe firmă, mențiunea „Comanda online nr. …” și,
+  la card, încasarea. Cotele de TVA vin din clasa de taxă a produsului (`INVOICE_VAT_RATES`;
+  numele cotelor trebuie să fie identice cu cele din contul SmartBill).
+- **Clientul** primește factura PDF pe e-mail și o poate descărca din pagina comenzii.
+- **Erori:** dacă SmartBill refuză (ex. date lipsă), factura apare la „Facturi cu probleme”
+  și se poate reîncerca; ruta `/api/cron/facturi/` reîncearcă automat (cron la 15 minute, cu
+  `Authorization: Bearer <CRON_SECRET>`). Dacă SmartBill nu răspunde, factura e marcată
+  „de verificat” și nu se reemite automat (ca să nu apară dubluri): în admin se caută în
+  SmartBill și se leagă sau se marchează ca inexistentă.
+- **Stornare** din admin, cu confirmare; după stornare comanda poate primi o factură nouă.
+- Comenzile importate din WordPress nu se refacturează (au fost facturate de vechiul plugin).
+- Toate apelurile către SmartBill sunt în `src/lib/invoicing/smartbill.ts`. La activare,
+  emite o primă factură de test pe o serie de test și verific-o în SmartBill.

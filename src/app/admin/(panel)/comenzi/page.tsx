@@ -13,6 +13,13 @@ type SP = Record<string, string | string[] | undefined>;
 const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 const dateFmt = new Intl.DateTimeFormat("ro-RO", { dateStyle: "short", timeStyle: "short" });
 
+const INVOICE_SHORT: Record<string, string> = {
+  failed: "Factură neemisă",
+  uncertain: "Factură de verificat",
+  pending: "Factură în curs",
+  reversed: "Factură stornată",
+};
+
 export default function OrdersPage({ searchParams }: PageProps<"/admin/comenzi">) {
   return (
     <Suspense fallback={<div className="bg-mineral-deep h-96 animate-pulse rounded-3xl" />}>
@@ -28,10 +35,16 @@ async function Orders({ searchParams }: { searchParams: Promise<SP> }) {
     q: str(sp.q),
     status: str(sp.status) || undefined,
     withdrawal: sp.retragere === "1",
+    invoiceIssues: sp.factura === "probleme",
     page: Math.max(1, Number(str(sp.page)) || 1),
   };
   const { items, total, pages } = await listAdminOrders(f);
-  const keep = { q: f.q, status: f.status, retragere: f.withdrawal ? "1" : undefined };
+  const keep = {
+    q: f.q,
+    status: f.status,
+    retragere: f.withdrawal ? "1" : undefined,
+    factura: f.invoiceIssues ? "probleme" : undefined,
+  };
   const field =
     "bg-porcelain h-10 rounded-xl px-3 text-sm shadow-[inset_0_0_0_1px_var(--color-lichen)] outline-none";
 
@@ -67,6 +80,16 @@ async function Orders({ searchParams }: { searchParams: Promise<SP> }) {
             className="accent-ink size-4"
           />
           Doar cereri de retragere
+        </label>
+        <label className="flex items-center gap-2 px-2 text-sm">
+          <input
+            type="checkbox"
+            name="factura"
+            value="probleme"
+            defaultChecked={f.invoiceIssues}
+            className="accent-ink size-4"
+          />
+          Facturi cu probleme
         </label>
         <button
           type="submit"
@@ -117,7 +140,14 @@ async function Orders({ searchParams }: { searchParams: Promise<SP> }) {
                 </td>
                 <td className="px-2 py-3">
                   {o.paymentMethodTitle ?? "—"}
-                  <span className="text-moss block text-xs">{o.paidAt ? "Plătită" : ""}</span>
+                  <span className="text-moss block text-xs">
+                    {[
+                      o.paidAt ? "Plătită" : "",
+                      INVOICE_SHORT[o.invoice ?? ""] ?? (o.invoice ? `Factura ${o.invoice}` : ""),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
                 </td>
                 <td className="px-4 py-3">
                   <span

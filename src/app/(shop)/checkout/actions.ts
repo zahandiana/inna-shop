@@ -1,5 +1,8 @@
 "use server";
 
+import { after } from "next/server";
+import { autoInvoice } from "@/lib/invoicing";
+
 import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -45,6 +48,7 @@ export async function submitCheckout(_prev: CheckoutState, form: FormData): Prom
 
   const order = await getOrderByKey(result.number, result.orderKey);
   if (order) await sendOrderEmails(order);
+  after(() => autoInvoice(result.orderId, "placed"));
   return { redirectTo: orderUrl(result.number, result.orderKey) + "&nou=1" };
 }
 

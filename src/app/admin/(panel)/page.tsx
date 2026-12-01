@@ -25,6 +25,12 @@ async function Dashboard() {
       warn: oc.toProcess > 0,
     },
     {
+      label: "Facturi cu probleme",
+      value: oc.invoiceIssues,
+      href: "/admin/comenzi/?factura=probleme",
+      warn: oc.invoiceIssues > 0,
+    },
+    {
       label: "Cereri de retragere deschise",
       value: oc.withdrawals,
       href: "/admin/comenzi/?retragere=1",
