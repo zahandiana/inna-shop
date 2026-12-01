@@ -1,6 +1,7 @@
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "./schema";
+import { normalizeDatabaseUrl } from "./url";
 
 const globalForDb = globalThis as unknown as { pgPool?: Pool };
 
@@ -10,7 +11,7 @@ function createPool() {
     console.warn("[db] DATABASE_URL lipsește — copiază .env.example în .env.");
   }
   return new Pool({
-    connectionString: process.env.DATABASE_URL,
+    connectionString: normalizeDatabaseUrl(process.env.DATABASE_URL),
     max: Number(process.env.DATABASE_POOL_MAX) || 10,
   });
 }

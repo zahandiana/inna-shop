@@ -13,13 +13,14 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
 
   // ── Categorii: pas 1 inserare, pas 2 părinți (după ce toate au ID local) ──
   const cats = await wp.all<WcCategory>("wc", "/products/categories");
+  const catSlugs = await slugAllocator(ctx, "categories");
   for (const c of cats) {
     await db
       .insert(schema.categories)
       .values({
         wpId: c.id,
         name: decodeEntities(c.name),
-        slug: c.slug,
+        slug: catSlugs.slug(c.slug, c.id),
         description: c.description ? decodeEntities(c.description) : null,
         imageUrl: c.image?.src ?? null,
         menuOrder: c.menu_order ?? 0,
@@ -41,10 +42,11 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
 
   // ── Etichete ──
   const tags = await wp.all<WcTerm>("wc", "/products/tags");
+  const tagSlugs = await slugAllocator(ctx, "tags");
   for (const t of tags) {
     await db
       .insert(schema.tags)
-      .values({ wpId: t.id, name: decodeEntities(t.name), slug: t.slug })
+      .values({ wpId: t.id, name: decodeEntities(t.name), slug: tagSlugs.slug(t.slug, t.id) })
       .onConflictDoUpdate({ target: schema.tags.wpId, set: conflictUpdateAll(schema.tags) });
   }
   stats.tags = tags.length;
@@ -52,13 +54,14 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
   // ── Branduri (WooCommerce Brands, inclus în WC ≥ 9.6) ──
   try {
     const brands = await wp.all<WcBrand>("wc", "/products/brands");
+    const brandSlugs = await slugAllocator(ctx, "brands");
     for (const b of brands) {
       await db
         .insert(schema.brands)
         .values({
           wpId: b.id,
           name: decodeEntities(b.name),
-          slug: b.slug,
+          slug: brandSlugs.slug(b.slug, b.id),
           description: b.description || null,
           imageUrl: b.image?.src ?? null,
           wpRaw: b,
@@ -74,10 +77,11 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
   const attrs = (await wp.wc<WcAttribute[]>("/products/attributes")).data;
   let termCount = 0;
   let orphanAttributes = 0;
+  const attrSlugs = await slugAllocator(ctx, "attributes");
   for (const a of attrs) {
     const [row] = await db
       .insert(schema.attributes)
-      .values({ wpId: a.id, name: a.name, slug: a.slug })
+      .values({ wpId: a.id, name: a.name, slug: attrSlugs.slug(a.slug, a.id) })
       .onConflictDoUpdate({
         target: schema.attributes.wpId,
         set: conflictUpdateAll(schema.attributes),
@@ -117,6 +121,36 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
   stats.attributeTerms = termCount;
   if (orphanAttributes) stats.orphanAttributes = orphanAttributes;
   return stats;
+}
+
+type SlugTable = "categories" | "tags" | "brands" | "attributes";
+
+/**
+ * Datele din WordPress pot avea slug-uri duplicate (ex. două atribute „pa_accesorii”
+ * după un import). În baza nouă slug-ul e unic, așa că duplicatele primesc sufixul „-<wpId>”.
+ */
+async function slugAllocator({ db }: Pick<Ctx, "db">, table: SlugTable) {
+  const t = schema[table];
+  const rows = await db.select({ slug: t.slug, wpId: t.wpId }).from(t);
+  const owner = new Map(rows.map((r) => [r.slug, r.wpId]));
+  let renamed = 0;
+  return {
+    get renamed() {
+      return renamed;
+    },
+    slug(slug: string, wpId: number) {
+      const cur = owner.get(slug);
+      if (cur === undefined || cur === wpId) {
+        owner.set(slug, wpId);
+        return slug;
+      }
+      const alt = `${slug}-${wpId}`;
+      console.warn(`  ⚠ Slug duplicat „${slug}” (${table} #${wpId}) → „${alt}”`);
+      owner.set(alt, wpId);
+      renamed++;
+      return alt;
+    },
+  };
 }
 
 type MappedTable = "categories" | "tags" | "brands" | "products" | "productVariants" | "customers";
