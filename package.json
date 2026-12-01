@@ -15,7 +15,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",
     "migrate": "tsx scripts/migrate/index.ts",
-    "migrate:audit": "tsx scripts/migrate/index.ts audit"
+    "migrate:audit": "tsx scripts/migrate/index.ts audit",
+    "admin:create": "tsx scripts/admin-create.ts"
   },
   "dependencies": {
     "@fontsource-variable/geologica": "^5.3.0",
@@ -24,7 +25,9 @@
     "pg": "^8.23.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
+    "sanitize-html": "^2.18.2",
     "server-only": "^0.0.1",
+    "sharp": "^0.35.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -34,6 +37,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/sanitize-html": "^2.16.2",
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9",

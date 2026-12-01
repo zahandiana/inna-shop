@@ -28,6 +28,15 @@ async function getRedirects() {
 }
 
 export async function proxy(request: NextRequest) {
+  // Admin: verificare rapidă a cookie-ului (validarea reală se face pe server, în pagini).
+  const p = request.nextUrl.pathname;
+  if (p.startsWith("/admin") && !p.startsWith("/admin/login")) {
+    if (!request.cookies.get("inna_admin")) {
+      return NextResponse.redirect(new URL("/admin/login/", request.url));
+    }
+    return NextResponse.next();
+  }
+
   const path = decodeURI(request.nextUrl.pathname).replace(/\/+$/, "") || "/";
   const hit = (await getRedirects()).get(path);
   if (!hit) return NextResponse.next();
@@ -38,5 +47,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Nu rulăm pe fișiere statice, imagini sau API.
-  matcher: ["/((?!_next/|api/|uploads/|favicon.ico|robots.txt|sitemap.xml).*)"],
+  matcher: ["/((?!_next/|api/|uploads/|media/|favicon.ico|robots.txt|sitemap.xml).*)"],
 };

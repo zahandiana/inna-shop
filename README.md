@@ -110,6 +110,25 @@ Implicit, imaginile se servesc de pe vechiul site (cât e online). După
 `npm run migrate -- media --download-media`, setează `NEXT_PUBLIC_MEDIA_SOURCE=local`
 ca să fie servite din `public/uploads`. Pentru producție recomand un storage de obiecte (S3 / R2).
 
+## Administrare (`/admin`)
+
+```bash
+npm run db:migrate                                   # aplică tabelele noi
+npm run admin:create -- diana@innashop.ro "Diana" owner   # creează contul (parola se cere ascuns)
+```
+
+Apoi intră pe `/admin/login/`. Roluri: `owner` (tot), `editor` (produse), `orders` (comenzi).
+Rulează din nou comanda pentru același e-mail ca să resetezi parola (toate sesiunile se închid).
+
+- **Produse:** listă cu căutare și filtre, adăugare/editare, imagini (convertite automat în WebP,
+  max. 1600 px, salvate în `UPLOAD_DIR` și servite la `/media/…`), specificații, SEO.
+- **Istoric prețuri:** fiecare schimbare de preț se salvează (`price_history`) — baza pentru
+  „cel mai mic preț din ultimele 30 de zile” la reduceri.
+- **Coexistența cu WordPress:** un produs salvat o dată în admin nu mai e suprascris de
+  `npm run migrate` (raportat ca `skippedEditedInAdmin`). Produsele neatinse se actualizează în continuare.
+- Securitate: parole scrypt, sesiuni în baza de date (cookie httpOnly, 14 zile), limitare a
+  încercărilor de autentificare, HTML din descrieri curățat (fără scripturi).
+
 ## Comenzi utile
 
 ```bash

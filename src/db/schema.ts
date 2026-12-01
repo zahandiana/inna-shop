@@ -149,6 +149,11 @@ export const products = pgTable(
     seo: jsonb("seo").$type<SeoMeta>(),
     /** URL-ul original din WordPress (pentru redirect-uri / verificare SEO) */
     wpPermalink: text("wp_permalink"),
+    /**
+     * Setat când produsul e modificat în adminul nou. Migrarea din WordPress nu mai
+     * suprascrie produsele cu această valoare (adminul devine sursa de adevăr).
+     */
+    localEditedAt: timestamp("local_edited_at", { withTimezone: true }),
     wpRaw: jsonb("wp_raw"),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     ...timestamps,
@@ -417,6 +422,55 @@ export const media = pgTable("media", {
   downloadedAt: timestamp("downloaded_at", { withTimezone: true }),
 });
 
+/* ───────────── Istoric prețuri (regula „cel mai mic preț din ultimele 30 de zile”) ───────────── */
+
+export const priceHistory = pgTable(
+  "price_history",
+  {
+    id: serial("id").primaryKey(),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    price: money("price"),
+    regularPrice: money("regular_price"),
+    source: varchar("source", { length: 20 }).notNull().default("admin"),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("price_history_product_idx").on(t.productId, t.changedAt)],
+);
+
+/* ───────────── Administrare ───────────── */
+
+export const adminRoleEnum = pgEnum("admin_role", ["owner", "editor", "orders"]);
+
+export const adminUsers = pgTable("admin_users", {
+  id: serial("id").primaryKey(),
+  email: varchar("email", { length: 320 }).notNull().unique(),
+  name: text("name").notNull(),
+  /** scrypt: „salt:hash” în hex */
+  passwordHash: text("password_hash").notNull(),
+  role: adminRoleEnum("role").notNull().default("editor"),
+  active: boolean("active").notNull().default(true),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  ...timestamps,
+});
+
+export const adminSessions = pgTable(
+  "admin_sessions",
+  {
+    id: serial("id").primaryKey(),
+    /** SHA-256 al token-ului din cookie — token-ul în clar nu se salvează. */
+    tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+    userId: integer("user_id")
+      .notNull()
+      .references(() => adminUsers.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    userAgent: text("user_agent"),
+  },
+  (t) => [index("admin_sessions_user_idx").on(t.userId)],
+);
+
 /* ───────────────────────────── SEO & sistem ───────────────────────────── */
 
 export const redirects = pgTable("redirects", {
@@ -469,6 +523,15 @@ export const productsRelations = relations(products, ({ one, many }) => ({
   categories: many(productCategories),
   tags: many(productTags),
   reviews: many(productReviews),
+  priceHistory: many(priceHistory),
+}));
+
+export const priceHistoryRelations = relations(priceHistory, ({ one }) => ({
+  product: one(products, { fields: [priceHistory.productId], references: [products.id] }),
+}));
+
+export const adminSessionsRelations = relations(adminSessions, ({ one }) => ({
+  user: one(adminUsers, { fields: [adminSessions.userId], references: [adminUsers.id] }),
 }));
 
 export const productCategoriesRelations = relations(productCategories, ({ one }) => ({

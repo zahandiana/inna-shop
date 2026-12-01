@@ -2,7 +2,7 @@
  * Produse (toate statusurile), variații, imagini, categorii, etichete, branduri, recenzii.
  * Rulează după `taxonomies`.
  */
-import { inArray } from "drizzle-orm";
+import { inArray, isNull } from "drizzle-orm";
 import { schema } from "../../../src/db";
 import { limited, type Ctx, type StepResult } from "../context";
 import type { WcProduct, WcReview, WcVariation } from "../wc-types";
@@ -56,6 +56,7 @@ export async function products(ctx: Ctx): Promise<StepResult> {
   const progress = new Progress("produse", opts.limit ? Math.min(opts.limit, total) : total);
   let variantCount = 0;
   let imageCount = 0;
+  let protectedCount = 0;
 
   const toRow = (p: WcProduct): typeof schema.products.$inferInsert => {
     // Categoria din URL-ul vechi (/shop/<categorie>/<produs>/) → păstrăm același URL.
@@ -118,24 +119,36 @@ export async function products(ctx: Ctx): Promise<StepResult> {
     const rows = await db
       .insert(schema.products)
       .values(ps.map(toRow))
-      .onConflictDoUpdate({ target: schema.products.wpId, set: conflictUpdateAll(schema.products) })
+      .onConflictDoUpdate({
+        target: schema.products.wpId,
+        set: conflictUpdateAll(schema.products, ["localEditedAt"]),
+        // Produsele modificate în adminul nou nu se mai suprascriu din WordPress.
+        setWhere: isNull(schema.products.localEditedAt),
+      })
       .returning({ id: schema.products.id, wpId: schema.products.wpId });
     const idByWp = new Map(rows.map((r) => [r.wpId!, r.id]));
     const ids = rows.map((r) => r.id);
+    // Produsele editate în admin nu sunt returnate — nu le atingem nici relațiile.
+    const kept = ps.filter((p) => idByWp.has(p.id));
+    protectedCount += ps.length - kept.length;
+    if (!kept.length) {
+      progress.tick(ps.length);
+      return;
+    }
 
-    const catRows = ps.flatMap((p) =>
+    const catRows = kept.flatMap((p) =>
       p.categories
         .map((c) => catMap.get(c.id))
         .filter((x): x is number => !!x)
         .map((categoryId) => ({ productId: idByWp.get(p.id)!, categoryId })),
     );
-    const tagRows = ps.flatMap((p) =>
+    const tagRows = kept.flatMap((p) =>
       p.tags
         .map((t) => tagMap.get(t.id))
         .filter((x): x is number => !!x)
         .map((tagId) => ({ productId: idByWp.get(p.id)!, tagId })),
     );
-    const imageRows = ps.flatMap((p) =>
+    const imageRows = kept.flatMap((p) =>
       p.images.map((img, position) => ({
         productId: idByWp.get(p.id)!,
         wpMediaId: img.id || null,
@@ -161,7 +174,7 @@ export async function products(ctx: Ctx): Promise<StepResult> {
         await tx.insert(schema.productImages).values(c).onConflictDoNothing();
     });
 
-    const variable = ps.filter((p) => p.type === "variable" && p.variations.length);
+    const variable = kept.filter((p) => p.type === "variable" && p.variations.length);
     const lists = await mapLimit(variable, 6, (p) =>
       wp.all<WcVariation>("wc", `/products/${p.id}/variations`),
     );
@@ -216,7 +229,12 @@ export async function products(ctx: Ctx): Promise<StepResult> {
   }
   if (batch.length) await flush(batch);
 
-  return { products: progress.count, variants: variantCount, images: imageCount };
+  return {
+    products: progress.count,
+    variants: variantCount,
+    images: imageCount,
+    ...(protectedCount ? { skippedEditedInAdmin: protectedCount } : {}),
+  };
 }
 
 export async function reviews(ctx: Ctx): Promise<StepResult> {

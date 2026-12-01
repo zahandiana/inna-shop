@@ -45,3 +45,4 @@ next-env.d.ts
 migration-report.json
 /public/uploads/
 migration-warnings.log
+/storage/
