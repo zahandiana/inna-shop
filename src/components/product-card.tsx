@@ -75,7 +75,7 @@ export function ProductCard({
 export function ProductGrid({ products }: { products: ProductCardData[] }) {
   if (!products.length) return null;
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
+    <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-3 lg:gap-x-6 xl:grid-cols-4">
       {products.map((p, i) => (
         <ProductCard key={p.id} product={p} priority={i < 4} />
       ))}
@@ -85,7 +85,7 @@ export function ProductGrid({ products }: { products: ProductCardData[] }) {
 
 export function GridSkeleton({ n = 8 }: { n?: number }) {
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-3 lg:grid-cols-4 lg:gap-x-6">
+    <div className="grid grid-cols-2 gap-x-4 gap-y-10 sm:grid-cols-3 lg:gap-x-6 xl:grid-cols-4">
       {Array.from({ length: n }, (_, i) => (
         <div key={i} className="flex flex-col gap-3">
           <div className="plate aspect-square animate-pulse" />

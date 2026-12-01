@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { and, asc, count, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 
@@ -64,8 +65,8 @@ export const stripDiacritics = (s: string) => s.toLowerCase().normalize("NFD").r
 
 /* ───────────── Categorii ───────────── */
 
-/** Toate categoriile cu numărul de produse publice. */
-export async function getCategoriesWithCounts() {
+/** Toate categoriile cu numărul de produse publice (memorat per cerere: sidebar + pagină). */
+export const getCategoriesWithCounts = cache(async () => {
   return db
     .select({
       id: categories.id,
@@ -79,7 +80,7 @@ export async function getCategoriesWithCounts() {
     .leftJoin(products, and(eq(products.id, productCategories.productId), PUBLIC))
     .groupBy(categories.id)
     .orderBy(asc(categories.menuOrder), asc(categories.name));
-}
+});
 
 /** Numărul de produse publice distincte din mai multe categorii (pentru „lumi”). */
 export async function countProductsInCategories(slugs: string[]) {
@@ -108,59 +109,60 @@ export async function getCategoryBySlug(slug: string) {
   });
 }
 
-/** Subinterogare: produsele dintr-o categorie și din subcategoriile ei directe. */
-function categoryProductIds(categoryId: number) {
+/** Subinterogare: produsele din categoriile date și din subcategoriile lor directe. */
+function productIdsInCategories(categoryIds: number[]) {
   const childIds = db
     .select({ id: categories.id })
     .from(categories)
-    .where(eq(categories.parentId, categoryId));
+    .where(inArray(categories.parentId, categoryIds));
   return db
     .selectDistinct({ id: productCategories.productId })
     .from(productCategories)
     .where(
       or(
-        eq(productCategories.categoryId, categoryId),
+        inArray(productCategories.categoryId, categoryIds),
         inArray(productCategories.categoryId, childIds),
       ),
     );
 }
 
-export async function getCategoryProducts(
-  categoryId: number,
-  opts: { page: number; sort: SortKey; brand?: string },
+export async function getListing(
+  categoryIds: number[],
+  opts: { page: number; sort: SortKey; brand?: string; pageSize?: number },
 ) {
-  const idsQuery = categoryProductIds(categoryId);
+  const size = opts.pageSize ?? PAGE_SIZE;
+  if (!categoryIds.length) return { items: [], total: 0, pages: 1 };
   const brandRow = opts.brand
     ? await db.query.brands.findFirst({ where: eq(brands.slug, opts.brand), columns: { id: true } })
     : undefined;
 
   const where = and(
     PUBLIC,
-    inArray(products.id, idsQuery),
+    inArray(products.id, productIdsInCategories(categoryIds)),
     brandRow ? eq(products.brandId, brandRow.id) : undefined,
   );
   const [items, [{ total }]] = await Promise.all([
     db.query.products.findMany({
       where,
       orderBy: orderFor(opts.sort),
-      limit: PAGE_SIZE,
-      offset: (opts.page - 1) * PAGE_SIZE,
+      limit: size,
+      offset: (opts.page - 1) * size,
       columns: cardColumns,
       with: cardWith,
     }),
     db.select({ total: count() }).from(products).where(where),
   ]);
-  return { items, total, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+  return { items, total, pages: Math.max(1, Math.ceil(total / size)) };
 }
 
-/** Brandurile prezente într-o categorie, cu numărul de produse. */
-export async function getCategoryBrands(categoryId: number) {
-  const idsQuery = categoryProductIds(categoryId);
+/** Brandurile prezente în categoriile date, cu numărul de produse. */
+export async function getListingBrands(categoryIds: number[]) {
+  if (!categoryIds.length) return [];
   return db
     .select({ name: brands.name, slug: brands.slug, count: sql<number>`count(*)::int` })
     .from(products)
     .innerJoin(brands, eq(brands.id, products.brandId))
-    .where(and(PUBLIC, inArray(products.id, idsQuery)))
+    .where(and(PUBLIC, inArray(products.id, productIdsInCategories(categoryIds))))
     .groupBy(brands.id)
     .orderBy(desc(sql`count(*)`), asc(brands.name));
 }

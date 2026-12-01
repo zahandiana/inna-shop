@@ -181,3 +181,14 @@
     opacity: 1;
   }
 }
+
+@keyframes drawer-in-left {
+  from {
+    transform: translateX(-2.5rem);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}

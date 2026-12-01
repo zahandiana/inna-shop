@@ -63,6 +63,7 @@ function CartDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
           <button
             type="button"
             onClick={onClose}
+            autoFocus
             className="capsule hover:bg-mineral h-10 px-4 text-sm font-medium"
           >
             Închide

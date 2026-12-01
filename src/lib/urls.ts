@@ -18,3 +18,8 @@ export function categoryPath(slug: string) {
 export function contentPath(path: string) {
   return `/${path.replace(/^\/+|\/+$/g, "")}/`;
 }
+
+/** Pagina unei „lumi” (grup de categorii) — rută nouă, nu exista în WordPress. */
+export function worldPath(key: string) {
+  return `/colectii/${key}/`;
+}
