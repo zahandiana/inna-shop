@@ -5,7 +5,15 @@ import { eq, isNotNull } from "drizzle-orm";
 import { schema } from "../../../src/db";
 import type { Ctx, StepResult } from "../context";
 import type { WcAttribute, WcAttributeTerm, WcBrand, WcCategory, WcTerm } from "../wc-types";
-import { conflictUpdateAll, decodeEntities, warn } from "../utils";
+import {
+  chunk,
+  conflictUpdateAll,
+  decodeEntities,
+  mapLimit,
+  Progress,
+  uniqueBy,
+  warn,
+} from "../utils";
 
 export async function taxonomies(ctx: Ctx): Promise<StepResult> {
   const { db, wp } = ctx;
@@ -43,10 +51,15 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
   // ── Etichete ──
   const tags = await wp.all<WcTerm>("wc", "/products/tags");
   const tagSlugs = await slugAllocator(ctx, "tags");
-  for (const t of tags) {
+  const tagRows = uniqueBy(tags, (t) => t.id).map((t) => ({
+    wpId: t.id,
+    name: decodeEntities(t.name),
+    slug: tagSlugs.slug(t.slug, t.id),
+  }));
+  for (const batch of chunk(tagRows, 500)) {
     await db
       .insert(schema.tags)
-      .values({ wpId: t.id, name: decodeEntities(t.name), slug: tagSlugs.slug(t.slug, t.id) })
+      .values(batch)
       .onConflictDoUpdate({ target: schema.tags.wpId, set: conflictUpdateAll(schema.tags) });
   }
   stats.tags = tags.length;
@@ -74,54 +87,93 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
   }
 
   // ── Atribute globale (pa_*) + termeni ──
+  // Optimizat pentru volume mari: atributele și termenii se scriu în loturi,
+  // iar termenii se descarcă în paralel din WooCommerce.
   const attrs = (await wp.wc<WcAttribute[]>("/products/attributes")).data;
-  let termCount = 0;
-  let orphanAttributes = 0;
   const attrSlugs = await slugAllocator(ctx, "attributes");
-  for (const a of attrs) {
-    const [row] = await db
+  const attrIdByWp = new Map<number, number>();
+  const attrRows = attrs.map((a) => ({
+    wpId: a.id,
+    name: decodeEntities(a.name),
+    slug: attrSlugs.slug(a.slug, a.id),
+  }));
+  for (const batch of chunk(attrRows, 500)) {
+    const rows = await db
       .insert(schema.attributes)
-      .values({ wpId: a.id, name: a.name, slug: attrSlugs.slug(a.slug, a.id) })
+      .values(batch)
       .onConflictDoUpdate({
         target: schema.attributes.wpId,
         set: conflictUpdateAll(schema.attributes),
       })
-      .returning({ id: schema.attributes.id });
-    let terms: WcAttributeTerm[];
+      .returning({ id: schema.attributes.id, wpId: schema.attributes.wpId });
+    for (const r of rows) attrIdByWp.set(r.wpId!, r.id);
+  }
+
+  const progress = new Progress("atribute (valori descărcate)", attrs.length);
+  const termsByAttr = await mapLimit(attrs, 8, async (a) => {
     try {
-      terms = await wp.all<WcAttributeTerm>("wc", `/products/attributes/${a.id}/terms`);
+      return await wp.all<WcAttributeTerm>("wc", `/products/attributes/${a.id}/terms`);
     } catch (e) {
       // Atribut „orfan” (taxonomia pa_* nu mai e înregistrată — frecvent după importuri):
       // păstrăm atributul, fără termeni, și continuăm.
       if (!/HTTP 404|taxonomy_invalid/.test((e as Error).message)) throw e;
       warn("Atribute fără taxonomie (păstrate fără valori)", `„${a.name}” #${a.id} (${a.slug})`);
-      orphanAttributes++;
-      continue;
+      return null;
+    } finally {
+      progress.tick();
     }
-    const existingTerms = await db
-      .select({ slug: schema.attributeTerms.slug, wpId: schema.attributeTerms.wpId })
-      .from(schema.attributeTerms)
-      .where(eq(schema.attributeTerms.attributeId, row.id));
-    const termSlugs = createSlugAllocator(existingTerms, `valori ${a.slug}`);
-    for (const t of terms) {
-      await db
-        .insert(schema.attributeTerms)
-        .values({
-          wpId: t.id,
-          attributeId: row.id,
-          name: decodeEntities(t.name),
-          slug: termSlugs.slug(t.slug, t.id),
-          menuOrder: t.menu_order ?? 0,
-        })
-        .onConflictDoUpdate({
-          target: [schema.attributeTerms.attributeId, schema.attributeTerms.wpId],
-          set: conflictUpdateAll(schema.attributeTerms),
-        });
-    }
-    termCount += terms.length;
+  });
+
+  // Slug-urile termenilor existenți (pentru re-rulări deterministe).
+  const existing = await db
+    .select({
+      attributeId: schema.attributeTerms.attributeId,
+      slug: schema.attributeTerms.slug,
+      wpId: schema.attributeTerms.wpId,
+    })
+    .from(schema.attributeTerms);
+  const existingByAttr = new Map<number, { slug: string; wpId: number | null }[]>();
+  for (const t of existing) {
+    const list = existingByAttr.get(t.attributeId) ?? [];
+    list.push(t);
+    existingByAttr.set(t.attributeId, list);
   }
+
+  let orphanAttributes = 0;
+  const termRows: (typeof schema.attributeTerms.$inferInsert)[] = [];
+  attrs.forEach((a, i) => {
+    const terms = termsByAttr[i];
+    if (!terms) {
+      orphanAttributes++;
+      return;
+    }
+    const attributeId = attrIdByWp.get(a.id)!;
+    const alloc = createSlugAllocator(existingByAttr.get(attributeId) ?? [], `valori ${a.slug}`);
+    const seen = new Set<number>();
+    for (const t of terms) {
+      if (seen.has(t.id)) continue; // paginarea poate returna un termen de două ori
+      seen.add(t.id);
+      termRows.push({
+        wpId: t.id,
+        attributeId,
+        name: decodeEntities(t.name),
+        slug: alloc.slug(t.slug, t.id),
+        menuOrder: t.menu_order ?? 0,
+      });
+    }
+  });
+  for (const batch of chunk(termRows, 500)) {
+    await db
+      .insert(schema.attributeTerms)
+      .values(batch)
+      .onConflictDoUpdate({
+        target: [schema.attributeTerms.attributeId, schema.attributeTerms.wpId],
+        set: conflictUpdateAll(schema.attributeTerms),
+      });
+  }
+
   stats.attributes = attrs.length;
-  stats.attributeTerms = termCount;
+  stats.attributeTerms = termRows.length;
   if (orphanAttributes) stats.orphanAttributes = orphanAttributes;
   return stats;
 }
@@ -133,7 +185,7 @@ type SlugTable = "categories" | "tags" | "brands" | "attributes";
  * sau doi termeni „magenta” după importuri). În baza nouă slug-ul e unic, așa că
  * duplicatele primesc sufixul „-<wpId>”. Determinist: re-rularea dă aceleași slug-uri.
  */
-function createSlugAllocator(rows: { slug: string; wpId: number | null }[], label: string) {
+export function createSlugAllocator(rows: { slug: string; wpId: number | null }[], label: string) {
   const owner = new Map(rows.map((r) => [r.slug, r.wpId]));
   return {
     slug(slug: string, wpId: number) {

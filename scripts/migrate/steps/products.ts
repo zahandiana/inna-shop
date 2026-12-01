@@ -2,22 +2,25 @@
  * Produse (toate statusurile), variații, imagini, categorii, etichete, branduri, recenzii.
  * Rulează după `taxonomies`.
  */
-import { eq } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { schema } from "../../../src/db";
 import { limited, type Ctx, type StepResult } from "../context";
 import type { WcProduct, WcReview, WcVariation } from "../wc-types";
 import {
+  chunk,
   conflictUpdateAll,
   date,
   decodeEntities,
   emptyToNull,
   extractSeo,
+  mapLimit,
   money,
   pathOf,
   Progress,
   rewriteWpUrls,
+  uniqueBy,
 } from "../utils";
-import { wpIdMap } from "./taxonomies";
+import { createSlugAllocator, wpIdMap } from "./taxonomies";
 
 const TYPES = new Set(["simple", "variable", "grouped", "external"]);
 /** Tipuri adăugate de plugin-uri (bundle, subscription…) → „simple”; originalul rămâne în wpRaw. */
@@ -42,31 +45,31 @@ export async function products(ctx: Ctx): Promise<StepResult> {
         .from(schema.categories)
     ).map((c) => [c.slug, c.id]),
   );
+  const productSlugs = createSlugAllocator(
+    await db
+      .select({ slug: schema.products.slug, wpId: schema.products.wpId })
+      .from(schema.products),
+    "products",
+  );
 
   const total = await wp.count("wc", "/products", { status: "any" });
   const progress = new Progress("produse", opts.limit ? Math.min(opts.limit, total) : total);
   let variantCount = 0;
   let imageCount = 0;
 
-  const iter = wp.paginate<WcProduct>("wc", "/products", {
-    status: "any",
-    orderby: "id",
-    order: "asc",
-  });
-  for await (const p of limited(iter, opts.limit)) {
+  const toRow = (p: WcProduct): typeof schema.products.$inferInsert => {
     // Categoria din URL-ul vechi (/shop/<categorie>/<produs>/) → păstrăm același URL.
     const permalinkCat = pathOf(p.permalink).split("/").at(-2);
     const primaryCategoryId =
       (permalinkCat && catBySlug.get(permalinkCat)) ||
       (p.categories[0] ? catMap.get(p.categories[0].id) : undefined) ||
       null;
-
-    const values = {
+    return {
       wpId: p.id,
       type: productType(p.type),
       status: p.status,
       name: decodeEntities(p.name),
-      slug: p.slug || `produs-${p.id}`,
+      slug: productSlugs.slug(p.slug || `produs-${p.id}`, p.id),
       sku: emptyToNull(p.sku),
       description: rewriteWpUrls(p.description, env.WP_URL),
       shortDescription: rewriteWpUrls(p.short_description, env.WP_URL),
@@ -107,82 +110,111 @@ export async function products(ctx: Ctx): Promise<StepResult> {
       createdAt: date(p.date_created_gmt) ?? new Date(),
       updatedAt: date(p.date_modified_gmt) ?? new Date(),
     };
+  };
 
-    const [row] = await db
+  /** Scrie un lot de produse: 1 upsert + relațiile într-o tranzacție + variațiile. */
+  const flush = async (batch: WcProduct[]) => {
+    const ps = uniqueBy(batch, (p) => p.id);
+    const rows = await db
       .insert(schema.products)
-      .values(values)
+      .values(ps.map(toRow))
       .onConflictDoUpdate({ target: schema.products.wpId, set: conflictUpdateAll(schema.products) })
-      .returning({ id: schema.products.id });
+      .returning({ id: schema.products.id, wpId: schema.products.wpId });
+    const idByWp = new Map(rows.map((r) => [r.wpId!, r.id]));
+    const ids = rows.map((r) => r.id);
+
+    const catRows = ps.flatMap((p) =>
+      p.categories
+        .map((c) => catMap.get(c.id))
+        .filter((x): x is number => !!x)
+        .map((categoryId) => ({ productId: idByWp.get(p.id)!, categoryId })),
+    );
+    const tagRows = ps.flatMap((p) =>
+      p.tags
+        .map((t) => tagMap.get(t.id))
+        .filter((x): x is number => !!x)
+        .map((tagId) => ({ productId: idByWp.get(p.id)!, tagId })),
+    );
+    const imageRows = ps.flatMap((p) =>
+      p.images.map((img, position) => ({
+        productId: idByWp.get(p.id)!,
+        wpMediaId: img.id || null,
+        sourceUrl: img.src,
+        alt: img.alt || null,
+        position,
+      })),
+    );
+    imageCount += imageRows.length;
 
     // Relațiile se rescriu complet la fiecare rulare (idempotent).
     await db.transaction(async (tx) => {
       await tx
         .delete(schema.productCategories)
-        .where(eq(schema.productCategories.productId, row.id));
-      const catIds = p.categories.map((c) => catMap.get(c.id)).filter((x): x is number => !!x);
-      if (catIds.length)
-        await tx
-          .insert(schema.productCategories)
-          .values(catIds.map((categoryId) => ({ productId: row.id, categoryId })))
-          .onConflictDoNothing();
-
-      await tx.delete(schema.productTags).where(eq(schema.productTags.productId, row.id));
-      const tagIds = p.tags.map((t) => tagMap.get(t.id)).filter((x): x is number => !!x);
-      if (tagIds.length)
-        await tx
-          .insert(schema.productTags)
-          .values(tagIds.map((tagId) => ({ productId: row.id, tagId })))
-          .onConflictDoNothing();
-
-      await tx.delete(schema.productImages).where(eq(schema.productImages.productId, row.id));
-      if (p.images.length)
-        await tx
-          .insert(schema.productImages)
-          .values(
-            p.images.map((img, position) => ({
-              productId: row.id,
-              wpMediaId: img.id || null,
-              sourceUrl: img.src,
-              alt: img.alt || null,
-              position,
-            })),
-          )
-          .onConflictDoNothing();
+        .where(inArray(schema.productCategories.productId, ids));
+      await tx.delete(schema.productTags).where(inArray(schema.productTags.productId, ids));
+      await tx.delete(schema.productImages).where(inArray(schema.productImages.productId, ids));
+      for (const c of chunk(catRows, 1000))
+        await tx.insert(schema.productCategories).values(c).onConflictDoNothing();
+      for (const c of chunk(tagRows, 1000))
+        await tx.insert(schema.productTags).values(c).onConflictDoNothing();
+      for (const c of chunk(imageRows, 500))
+        await tx.insert(schema.productImages).values(c).onConflictDoNothing();
     });
-    imageCount += p.images.length;
 
-    if (p.type === "variable" && p.variations.length) {
-      const variations = await wp.all<WcVariation>("wc", `/products/${p.id}/variations`);
-      for (const v of variations) {
-        await db
-          .insert(schema.productVariants)
-          .values({
-            wpId: v.id,
-            productId: row.id,
-            sku: emptyToNull(v.sku),
-            status: v.status,
-            price: money(v.price),
-            regularPrice: money(v.regular_price),
-            salePrice: money(v.sale_price),
-            manageStock: v.manage_stock === true,
-            stockQuantity: v.stock_quantity,
-            stockStatus: stock(v.stock_status),
-            attributes: v.attributes.map(({ name, option }) => ({ name, option })),
-            imageUrl: v.image?.src ?? null,
-            weight: emptyToNull(v.weight),
-            dimensions: v.dimensions,
-            menuOrder: v.menu_order ?? 0,
-            wpRaw: v,
-          })
-          .onConflictDoUpdate({
-            target: schema.productVariants.wpId,
-            set: conflictUpdateAll(schema.productVariants),
-          });
-      }
-      variantCount += variations.length;
+    const variable = ps.filter((p) => p.type === "variable" && p.variations.length);
+    const lists = await mapLimit(variable, 6, (p) =>
+      wp.all<WcVariation>("wc", `/products/${p.id}/variations`),
+    );
+    const variantRows = uniqueBy(
+      variable.flatMap((p, i) =>
+        lists[i].map((v) => ({
+          wpId: v.id,
+          productId: idByWp.get(p.id)!,
+          sku: emptyToNull(v.sku),
+          status: v.status,
+          price: money(v.price),
+          regularPrice: money(v.regular_price),
+          salePrice: money(v.sale_price),
+          manageStock: v.manage_stock === true,
+          stockQuantity: v.stock_quantity,
+          stockStatus: stock(v.stock_status),
+          attributes: v.attributes.map(({ name, option }) => ({ name, option })),
+          imageUrl: v.image?.src ?? null,
+          weight: emptyToNull(v.weight),
+          dimensions: v.dimensions,
+          menuOrder: v.menu_order ?? 0,
+          wpRaw: v,
+        })),
+      ),
+      (v) => v.wpId,
+    );
+    for (const c of chunk(variantRows, 200)) {
+      await db
+        .insert(schema.productVariants)
+        .values(c)
+        .onConflictDoUpdate({
+          target: schema.productVariants.wpId,
+          set: conflictUpdateAll(schema.productVariants),
+        });
     }
-    progress.tick();
+    variantCount += variantRows.length;
+    progress.tick(ps.length);
+  };
+
+  const iter = wp.paginate<WcProduct>("wc", "/products", {
+    status: "any",
+    orderby: "id",
+    order: "asc",
+  });
+  let batch: WcProduct[] = [];
+  for await (const p of limited(iter, opts.limit)) {
+    batch.push(p);
+    if (batch.length >= 100) {
+      await flush(batch);
+      batch = [];
+    }
   }
+  if (batch.length) await flush(batch);
 
   return { products: progress.count, variants: variantCount, images: imageCount };
 }
