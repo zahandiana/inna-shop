@@ -76,6 +76,22 @@ Câmpurile nemodelate explicit sunt păstrate în coloanele `wp_raw` (JSON), ca 
 `trailingSlash: true` păstrează slash-ul final. Orice URL vechi diferit ajunge în tabela
 `redirects` și e redirecționat 301.
 
+## Design — „laborator natural”
+
+| Token       | Valoare   | Rol                                                     |
+| ----------- | --------- | ------------------------------------------------------- |
+| `mineral`   | `#e8ede7` | fundalul paginii                                        |
+| `porcelain` | `#fafbf8` | „plăcile” pe care stau produsele (pozele au fundal alb) |
+| `ink`       | `#0e2a21` | text, butoane principale                                |
+| `moss`      | `#4d6a5e` | text secundar                                           |
+| `lichen`    | `#c5d2c8` | contururi fine                                          |
+| `glow`      | `#2fe0b5` | accentul „viu”: în stoc, coș, focus — doar atât         |
+
+Font: **Geologica** (variabil, inclus local). Titlul principal „intră în focus” la încărcare
+prin axa `SHRP` a fontului — singura animație automată a paginii.
+Cele 22 de categorii sunt grupate în 4 lumi (Cămară, Sănătate, Îngrijire, Casă) în
+`src/lib/worlds.ts`. Tokenurile sunt în `src/app/globals.css`.
+
 ## Imagini
 
 Implicit, imaginile se servesc de pe vechiul site (cât e online). După
@@ -107,7 +123,7 @@ drizzle/               migrări SQL generate
 
 ## Ce urmează (roadmap)
 
-1. Coș + checkout (ramburs; plată online — de ales procesatorul)
+1. Checkout (coșul există deja, în browser): ramburs + plată cu cardul prin NETOPIA
 2. Cont client: autentificare, istoric comenzi, resetare parolă
 3. Integrări: **SmartBill** (facturare) și **Colete Online** (AWB / curierat)
 4. Admin: produse, comenzi, stocuri

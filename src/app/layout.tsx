@@ -1,23 +1,38 @@
-import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
+import "@fontsource-variable/geologica/full.css";
+import type { Metadata, Viewport } from "next";
+import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import "./globals.css";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
-  title: { default: "Inna Shop — Marketplace, magazin online", template: "%s | Inna Shop" },
-  description: "Marketplace, magazin online",
+  title: {
+    default: "Inna Shop — produse naturale pentru cămară, sănătate și casă",
+    template: "%s | Inna Shop",
+  },
+  description:
+    "Marketplace de produse naturale: alimente bio, suplimente, cosmetice naturale și detergenți ecologici.",
+};
+
+export const viewport: Viewport = {
+  themeColor: "#e8ede7",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ro" className={`${GeistSans.variable} h-full antialiased`}>
+    <html lang="ro" className="h-full">
       <body className="flex min-h-full flex-col">
+        <a
+          href="#continut"
+          className="capsule bg-ink text-porcelain sr-only z-50 px-4 py-2 focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        >
+          Sari la conținut
+        </a>
         <SiteHeader />
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8">{children}</main>
-        <footer className="border-t border-neutral-200 py-6 text-center text-sm text-neutral-500">
-          © Inna Shop
-        </footer>
+        <main id="continut" className="mx-auto w-full max-w-[90rem] flex-1 px-4 pt-6 sm:px-8">
+          {children}
+        </main>
+        <SiteFooter />
       </body>
     </html>
   );

@@ -2,9 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
+import { AddToCart } from "@/components/cart/add-to-cart";
+import { ProductGrid } from "@/components/product-card";
+import { ProductGallery } from "@/components/product-gallery";
 import { formatPrice, isOnSale, mediaUrl } from "@/lib/format";
-import { getProductBySlug } from "@/lib/queries";
+import { getProductBySlug, getRelatedProducts } from "@/lib/queries";
 import { categoryPath, productPath } from "@/lib/urls";
+import { worldOfCategory } from "@/lib/worlds";
 
 type Props = PageProps<"/shop/[category]/[slug]">;
 
@@ -23,9 +27,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default function ProductPage({ params }: Props) {
   return (
-    <Suspense fallback={<div className="h-96 animate-pulse rounded-lg bg-neutral-100" />}>
+    <Suspense fallback={<ProductSkeleton />}>
       <Product params={params} />
     </Suspense>
+  );
+}
+
+function ProductSkeleton() {
+  return (
+    <div className="grid gap-10 pt-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <div className="plate aspect-square animate-pulse" />
+      <div className="bg-mineral-deep h-96 animate-pulse rounded-[var(--radius-tile)]" />
+    </div>
   );
 }
 
@@ -38,90 +51,169 @@ async function Product({ params }: Pick<Props, "params">) {
   const canonicalCat = p.primaryCategory?.slug ?? "produse";
   if (category !== canonicalCat) permanentRedirect(productPath(p.slug, canonicalCat));
 
+  const related = await getRelatedProducts(p.id, p.primaryCategory?.id ?? null);
+  const url = productPath(p.slug, canonicalCat);
+  const images = p.images.map((i) => ({ src: mediaUrl(i.sourceUrl) ?? "", alt: i.alt }));
   const sale = isOnSale(p);
+  const out = p.stockStatus === "outofstock";
+  const specs = p.attributes.filter((a) => a.visible && a.options.length);
+  const world = p.primaryCategory ? worldOfCategory(p.primaryCategory.slug) : null;
+
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Product",
     name: p.name,
     sku: p.sku ?? undefined,
-    image: p.images.map((i) => mediaUrl(i.sourceUrl)),
+    gtin13: p.sku && /^\d{13}$/.test(p.sku) ? p.sku : undefined,
+    image: images.map((i) => i.src),
     brand: p.brand ? { "@type": "Brand", name: p.brand.name } : undefined,
     offers: {
       "@type": "Offer",
       priceCurrency: "RON",
       price: p.price ?? undefined,
-      availability:
-        p.stockStatus === "outofstock"
-          ? "https://schema.org/OutOfStock"
-          : "https://schema.org/InStock",
+      availability: out ? "https://schema.org/OutOfStock" : "https://schema.org/InStock",
     },
   };
 
   return (
-    <article className="grid gap-8 md:grid-cols-2">
+    <div className="flex flex-col gap-24 pt-6">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
-      <div className="flex flex-col gap-3">
-        {p.images.map((img, i) => (
-          // eslint-disable-next-line @next/next/no-img-element -- imaginile vin încă de pe WordPress
-          <img
-            key={img.id}
-            src={mediaUrl(img.sourceUrl) ?? ""}
-            alt={img.alt || p.name}
-            loading={i === 0 ? "eager" : "lazy"}
-            className="w-full rounded-lg bg-neutral-50 object-contain"
-          />
-        ))}
-      </div>
+      <article className="grid gap-10 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-14">
+        <ProductGallery images={images} name={p.name} />
 
-      <div className="flex flex-col gap-4">
-        {p.primaryCategory ? (
-          <Link
-            href={categoryPath(p.primaryCategory.slug)}
-            className="text-sm text-neutral-500 hover:underline"
-          >
-            {p.primaryCategory.name}
-          </Link>
-        ) : null}
-        <h1 className="text-3xl font-semibold">{p.name}</h1>
-        {p.brand ? <p className="text-sm">Brand: {p.brand.name}</p> : null}
-        <div className="flex items-baseline gap-3">
-          <span className="text-2xl font-bold">{formatPrice(p.price)}</span>
-          {sale ? (
-            <span className="text-neutral-500 line-through">{formatPrice(p.regularPrice)}</span>
-          ) : null}
+        <div className="lg:sticky lg:top-40 lg:self-start">
+          <div className="flex flex-col gap-6">
+            <nav aria-label="Navigare" className="text-moss text-sm">
+              <Link href="/" className="hover:text-ink">
+                Acasă
+              </Link>
+              {world ? (
+                <>
+                  <span className="px-2">/</span>
+                  <span>{world.name}</span>
+                </>
+              ) : null}
+              {p.primaryCategory ? (
+                <>
+                  <span className="px-2">/</span>
+                  <Link href={categoryPath(p.primaryCategory.slug)} className="hover:text-ink">
+                    {p.primaryCategory.name}
+                  </Link>
+                </>
+              ) : null}
+            </nav>
+
+            <div className="flex flex-col gap-3">
+              {p.brand ? (
+                <Link
+                  href={`/cautare/?q=${encodeURIComponent(p.brand.name)}`}
+                  className="text-moss hover:text-ink w-fit text-base font-medium"
+                >
+                  {p.brand.name}
+                </Link>
+              ) : null}
+              <h1 className="text-[clamp(2rem,3.6vw,3.25rem)] leading-[1.02] font-semibold">
+                {p.name}
+              </h1>
+            </div>
+
+            <div className="flex items-end gap-4">
+              <span className="tabular text-5xl font-semibold tracking-tight">
+                {formatPrice(p.price)}
+              </span>
+              {sale ? (
+                <span className="tabular text-moss pb-1.5 text-lg line-through">
+                  {formatPrice(p.regularPrice)}
+                </span>
+              ) : null}
+            </div>
+
+            <p className="flex items-center gap-2.5 text-sm">
+              {out ? (
+                <span className="bg-moss/50 size-2 rounded-full" aria-hidden />
+              ) : (
+                <span className="live-dot" aria-hidden />
+              )}
+              {out
+                ? "Stoc epuizat"
+                : p.stockStatus === "onbackorder"
+                  ? "Disponibil la comandă"
+                  : "În stoc"}
+              {p.manageStock &&
+              p.stockQuantity !== null &&
+              p.stockQuantity > 0 &&
+              p.stockQuantity <= 5 ? (
+                <span className="text-moss">(au rămas {p.stockQuantity})</span>
+              ) : null}
+            </p>
+
+            <AddToCart
+              productId={p.id}
+              slug={p.slug}
+              name={p.name}
+              price={p.price}
+              image={images[0]?.src ?? null}
+              url={url}
+              disabled={out || !p.price}
+            />
+
+            {p.shortDescription ? (
+              <div
+                className="prose prose-sm text-moss max-w-none"
+                dangerouslySetInnerHTML={{ __html: p.shortDescription }}
+              />
+            ) : null}
+
+            {p.sku ? (
+              <p className="text-moss text-sm">
+                Cod produs <span className="tabular text-ink">{p.sku}</span>
+              </p>
+            ) : null}
+          </div>
         </div>
-        <p className="text-sm">
-          {p.stockStatus === "outofstock" ? "Stoc epuizat" : "În stoc"}
-          {p.sku ? <span className="text-neutral-500"> · Cod: {p.sku}</span> : null}
-        </p>
+      </article>
 
-        {p.variants.length ? (
-          <ul className="flex flex-col gap-1 text-sm">
-            {p.variants.map((v) => (
-              <li key={v.id} className="flex justify-between border-b py-1">
-                <span>{v.attributes.map((a) => a.option).join(" / ")}</span>
-                <span>{formatPrice(v.price)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : null}
+      {p.description || specs.length ? (
+        <section className="grid gap-12 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-14">
+          {p.description ? (
+            <div>
+              <h2 className="mb-6 text-3xl font-semibold">Despre produs</h2>
+              <div
+                className="prose prose-lg prose-headings:font-semibold prose-headings:tracking-tight prose-a:decoration-glow max-w-[68ch]"
+                dangerouslySetInnerHTML={{ __html: p.description }}
+              />
+            </div>
+          ) : null}
+          {specs.length ? (
+            <div>
+              <h2 className="mb-6 text-3xl font-semibold">Specificații</h2>
+              <dl className="plate divide-lichen/70 divide-y px-6">
+                {specs.map((s) => (
+                  <div
+                    key={s.name}
+                    className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] gap-4 py-3.5"
+                  >
+                    <dt className="text-moss text-sm">{s.name}</dt>
+                    <dd className="text-sm">{s.options.join(", ")}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
-        {p.shortDescription ? (
-          <div
-            className="prose max-w-none"
-            dangerouslySetInnerHTML={{ __html: p.shortDescription }}
-          />
-        ) : null}
-        {p.description ? (
-          <section>
-            <h2 className="mb-2 text-lg font-semibold">Descriere</h2>
-            <div className="prose max-w-none" dangerouslySetInnerHTML={{ __html: p.description }} />
-          </section>
-        ) : null}
-      </div>
-    </article>
+      {related.length ? (
+        <section aria-labelledby="similare">
+          <h2 id="similare" className="mb-8 text-3xl font-semibold">
+            Din aceeași categorie
+          </h2>
+          <ProductGrid products={related} />
+        </section>
+      ) : null}
+    </div>
   );
 }

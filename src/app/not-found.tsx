@@ -1,12 +1,21 @@
 import Link from "next/link";
+import { SearchBox } from "@/components/search-box";
+import { Suspense } from "react";
 
 export default function NotFound() {
   return (
-    <div className="flex flex-col items-center gap-4 py-24 text-center">
-      <h1 className="text-3xl font-semibold">Pagina nu a fost găsită</h1>
-      <p className="text-neutral-500">Este posibil ca produsul sau pagina să fi fost mutată.</p>
-      <Link href="/" className="rounded bg-neutral-900 px-4 py-2 text-white">
-        Înapoi la magazin
+    <div className="flex max-w-3xl flex-col gap-6 py-20">
+      <h1 className="text-[clamp(2.5rem,6vw,5rem)] leading-[0.95] font-semibold">
+        Pagina nu mai există aici
+      </h1>
+      <p className="text-moss text-lg">
+        Produsul sau pagina a fost mutată ori scoasă din catalog. Caută-l după nume sau brand:
+      </p>
+      <Suspense fallback={<div className="h-16" />}>
+        <SearchBox size="xl" />
+      </Suspense>
+      <Link href="/" className="text-moss hover:text-ink w-fit underline underline-offset-4">
+        Înapoi la prima pagină
       </Link>
     </div>
   );

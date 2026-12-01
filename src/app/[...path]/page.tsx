@@ -37,10 +37,15 @@ async function Content({ params }: Pick<Props, "params">) {
   if (!c) notFound();
 
   return (
-    <article className="prose mx-auto max-w-3xl">
-      <h1>{c.title}</h1>
+    <article className="flex flex-col gap-10 pt-6">
+      <h1 className="max-w-4xl text-[clamp(2.5rem,6vw,5rem)] leading-[0.95] font-semibold">
+        {c.title}
+      </h1>
       {/* HTML-ul vine din WordPress (conținut propriu, de încredere). */}
-      <div dangerouslySetInnerHTML={{ __html: c.contentHtml ?? "" }} />
+      <div
+        className="wp-content prose prose-lg prose-headings:font-semibold prose-headings:tracking-tight prose-a:decoration-glow"
+        dangerouslySetInnerHTML={{ __html: c.contentHtml ?? "" }}
+      />
     </article>
   );
 }

@@ -1,19 +1,183 @@
 @import "tailwindcss";
 @plugin "@tailwindcss/typography";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/*
+ * INNA SHOP — „laborator natural”
+ * Mineral rece ca fundal, plăci de porțelan pentru produse, cerneală clorofilă pentru text
+ * și un singur accent bioluminescent, folosit doar pentru stări „vii” (stoc, coș, focus).
+ */
+@theme {
+  --color-mineral: #e8ede7;
+  --color-mineral-deep: #dde4dc;
+  --color-porcelain: #fafbf8;
+  --color-ink: #0e2a21;
+  --color-ink-soft: #1d3d32;
+  --color-moss: #4d6a5e;
+  --color-lichen: #c5d2c8;
+  --color-glow: #2fe0b5;
+  --color-glow-soft: #c8f5e8;
+  --color-alert: #b4412f;
+
+  --font-sans: "Geologica Variable", ui-sans-serif, system-ui, sans-serif;
+
+  --radius-plate: 1.75rem;
+  --radius-tile: 2.25rem;
+
+  --ease-lab: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
+@layer base {
+  html {
+    background: var(--color-mineral);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+
+  ::selection {
+    background: var(--color-glow);
+    color: var(--color-ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-glow) 55%, transparent);
+    border-radius: 999px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    letter-spacing: -0.025em;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--font-sans), Arial, Helvetica, sans-serif;
+@layer components {
+  /* Placa de porțelan pe care stă fotografia unui produs (pozele au fundal alb). */
+  .plate {
+    background: var(--color-porcelain);
+    border-radius: var(--radius-plate);
+    box-shadow:
+      inset 0 0 0 1px color-mix(in oklab, var(--color-lichen) 55%, transparent),
+      0 1px 0 rgb(255 255 255 / 0.9);
+  }
+
+  .capsule {
+    border-radius: 999px;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Bara „de sticlă” a header-ului. */
+  .glass {
+    background: color-mix(in oklab, var(--color-porcelain) 72%, transparent);
+    backdrop-filter: blur(18px) saturate(1.4);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.7),
+      0 12px 32px -18px rgb(14 42 33 / 0.35);
+  }
+
+  /* Punctul „viu” — în stoc, coș activ. */
+  .live-dot {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 999px;
+    background: var(--color-glow);
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-glow) 28%, transparent);
+  }
+
+  /* Titlul principal „intră în focus” la încărcare: axa SHRP a fontului Geologica. */
+  .focus-in {
+    font-variation-settings: "SHRP" 100;
+    animation: focus-in 1.4s var(--ease-lab) both;
+  }
+
+  .rail-fade {
+    mask-image: linear-gradient(
+      90deg,
+      transparent,
+      #000 1.5rem,
+      #000 calc(100% - 3rem),
+      transparent
+    );
+  }
+
+  .no-scrollbar {
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Conținutul HTML migrat din WordPress. */
+  .wp-content {
+    max-width: 68ch;
+  }
+  .wp-content img {
+    border-radius: 1rem;
+    height: auto;
+  }
+}
+
+@keyframes focus-in {
+  from {
+    font-variation-settings: "SHRP" 0;
+    filter: blur(10px);
+    opacity: 0;
+    letter-spacing: 0.01em;
+  }
+  60% {
+    filter: blur(0);
+    opacity: 1;
+  }
+  to {
+    font-variation-settings: "SHRP" 100;
+    letter-spacing: -0.035em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@keyframes drawer-in {
+  from {
+    transform: translateX(2.5rem);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
