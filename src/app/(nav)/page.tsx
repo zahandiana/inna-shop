@@ -185,10 +185,11 @@ async function Shelf({ worldKey }: { worldKey: string }) {
     (c) => !c.parentId && worldOfCategory(c.slug).key === w.key && c.count > 0,
   );
   if (!cats.length) return null;
-  const { items, total } = await getListing(
-    cats.map((c) => c.id),
-    { page: 1, sort: "noutati", pageSize: 4 },
-  );
+  const { items, total } = await getListing({ categoryIds: cats.map((c) => c.id) }, undefined, {
+    page: 1,
+    sort: "noutati",
+    pageSize: 4,
+  });
   if (!items.length) return null;
   return (
     <section aria-labelledby={`raft-${w.key}`}>

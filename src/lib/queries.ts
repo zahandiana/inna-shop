@@ -2,6 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { and, asc, count, desc, eq, inArray, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { TAGS, type ListingFilters, type TagKey } from "@/lib/filters";
 
 const { products, categories, productCategories, contents, brands } = schema;
 
@@ -126,21 +127,72 @@ function productIdsInCategories(categoryIds: number[]) {
     );
 }
 
+/* ───────────── Listări cu filtre ───────────── */
+
+/** Ce listăm: produsele unor categorii sau rezultatele unei căutări. */
+export type Scope = { categoryIds: number[] } | { q: string };
+
+export function searchWords(q: string) {
+  return stripDiacritics(q)
+    .split(/\s+/)
+    .map((w) => w.replace(/[%_\\]/g, ""))
+    .filter((w) => w.length > 1)
+    .slice(0, 6);
+}
+
+function scopeCond(scope: Scope): SQL {
+  if ("categoryIds" in scope) {
+    return scope.categoryIds.length
+      ? inArray(products.id, productIdsInCategories(scope.categoryIds))
+      : sql`false`;
+  }
+  const words = searchWords(scope.q);
+  if (!words.length) return sql`false`;
+  // Subinterogare cu join explicit (în interogările relaționale Drizzle redenumește tabela
+  // „products”, așa că o subinterogare corelată către brands ar referi greșit coloanele).
+  const haystack = sql`${plain(products.name)} || ' ' || coalesce(${products.sku}, '') || ' ' || ${plain(sql`coalesce(${brands.name}, '')`)}`;
+  const matching = db
+    .select({ id: products.id })
+    .from(products)
+    .leftJoin(brands, eq(brands.id, products.brandId))
+    .where(and(...words.map((w) => sql`${haystack} like ${"%" + w + "%"}`)));
+  return inArray(products.id, matching);
+}
+
+type Facet = "brand" | "tags" | "price" | "stock" | "sale";
+
+const tagCond = (key: TagKey) => {
+  const t = TAGS.find((x) => x.key === key)!;
+  return sql`${plain(products.name)} ~ ${t.pattern}`;
+};
+
+/** Condițiile SQL pentru filtre; `except` le omite pe cele ale fațetei pentru care numărăm. */
+function filterConds(f: ListingFilters, except: Facet[] = []): (SQL | undefined)[] {
+  const skip = new Set(except);
+  return [
+    !skip.has("brand") && f.brands.length
+      ? inArray(
+          products.brandId,
+          db.select({ id: brands.id }).from(brands).where(inArray(brands.slug, f.brands)),
+        )
+      : undefined,
+    ...(!skip.has("tags") ? f.tags.map(tagCond) : []),
+    !skip.has("price") && f.priceMin ? sql`${products.price} >= ${f.priceMin}` : undefined,
+    !skip.has("price") && f.priceMax ? sql`${products.price} <= ${f.priceMax}` : undefined,
+    !skip.has("stock") && f.inStock ? ne(products.stockStatus, "outofstock") : undefined,
+    !skip.has("sale") && f.sale ? sql`${products.price} < ${products.regularPrice}` : undefined,
+  ];
+}
+
+const NO_FILTERS: ListingFilters = { brands: [], tags: [], inStock: false, sale: false };
+
 export async function getListing(
-  categoryIds: number[],
-  opts: { page: number; sort: SortKey; brand?: string; pageSize?: number },
+  scope: Scope,
+  filters: ListingFilters = NO_FILTERS,
+  opts: { page: number; sort: SortKey; pageSize?: number } = { page: 1, sort: "recomandate" },
 ) {
   const size = opts.pageSize ?? PAGE_SIZE;
-  if (!categoryIds.length) return { items: [], total: 0, pages: 1 };
-  const brandRow = opts.brand
-    ? await db.query.brands.findFirst({ where: eq(brands.slug, opts.brand), columns: { id: true } })
-    : undefined;
-
-  const where = and(
-    PUBLIC,
-    inArray(products.id, productIdsInCategories(categoryIds)),
-    brandRow ? eq(products.brandId, brandRow.id) : undefined,
-  );
+  const where = and(PUBLIC, scopeCond(scope), ...filterConds(filters));
   const [items, [{ total }]] = await Promise.all([
     db.query.products.findMany({
       where,
@@ -155,16 +207,63 @@ export async function getListing(
   return { items, total, pages: Math.max(1, Math.ceil(total / size)) };
 }
 
-/** Brandurile prezente în categoriile date, cu numărul de produse. */
-export async function getListingBrands(categoryIds: number[]) {
-  if (!categoryIds.length) return [];
+/**
+ * Numărătorile pentru panoul de filtre. Fiecare fațetă își ignoră propriul filtru
+ * (ca să poți bifa încă un brand și să vezi câte produse ar adăuga).
+ */
+export async function getFacets(scope: Scope, f: ListingFilters) {
+  const base = [PUBLIC, scopeCond(scope)];
+  const countWhere = (cond: SQL, except: Facet[]) =>
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(products)
+      .where(and(...base, ...filterConds(f, except), cond))
+      .then((r) => r[0]?.n ?? 0);
+
+  const [brandRows, inStock, sale, tagCounts, [range]] = await Promise.all([
+    db
+      .select({ name: brands.name, slug: brands.slug, count: sql<number>`count(*)::int` })
+      .from(products)
+      .innerJoin(brands, eq(brands.id, products.brandId))
+      .where(and(...base, ...filterConds(f, ["brand"])))
+      .groupBy(brands.id)
+      .orderBy(desc(sql`count(*)`), asc(brands.name)),
+    countWhere(ne(products.stockStatus, "outofstock"), ["stock"]),
+    countWhere(sql`${products.price} < ${products.regularPrice}`, ["sale"]),
+    // Etichetele se combină cu ȘI, deci numărul unei etichete include celelalte bifate.
+    Promise.all(TAGS.map((t) => countWhere(tagCond(t.key), []))),
+    db
+      .select({
+        min: sql<string | null>`floor(min(${products.price}))`,
+        max: sql<string | null>`ceil(max(${products.price}))`,
+      })
+      .from(products)
+      .where(and(...base)),
+  ]);
+  return {
+    brands: brandRows,
+    tags: TAGS.map((t, i) => ({ key: t.key, label: t.label, count: tagCounts[i] })),
+    inStock,
+    sale,
+    priceRange: { min: Number(range?.min ?? 0), max: Number(range?.max ?? 0) },
+  };
+}
+
+/** Categoriile în care apar rezultatele (pentru căutare), cu filtrele aplicate. */
+export async function getScopeCategories(scope: Scope, f: ListingFilters) {
   return db
-    .select({ name: brands.name, slug: brands.slug, count: sql<number>`count(*)::int` })
+    .select({
+      name: categories.name,
+      slug: categories.slug,
+      count: sql<number>`count(distinct ${products.id})::int`,
+    })
     .from(products)
-    .innerJoin(brands, eq(brands.id, products.brandId))
-    .where(and(PUBLIC, inArray(products.id, productIdsInCategories(categoryIds))))
-    .groupBy(brands.id)
-    .orderBy(desc(sql`count(*)`), asc(brands.name));
+    .innerJoin(productCategories, eq(productCategories.productId, products.id))
+    .innerJoin(categories, eq(categories.id, productCategories.categoryId))
+    .where(and(PUBLIC, scopeCond(scope), ...filterConds(f)))
+    .groupBy(categories.id)
+    .orderBy(desc(sql`count(distinct ${products.id})`))
+    .limit(12);
 }
 
 /* ───────────── Produse ───────────── */
@@ -205,38 +304,6 @@ export async function getRelatedProducts(productId: number, categoryId: number |
     columns: cardColumns,
     with: cardWith,
   });
-}
-
-export async function searchProducts(q: string, page: number, sort: SortKey) {
-  const words = stripDiacritics(q)
-    .split(/\s+/)
-    .map((w) => w.replace(/[%_\\]/g, ""))
-    .filter((w) => w.length > 1)
-    .slice(0, 6);
-  if (!words.length) return { items: [], total: 0, pages: 1 };
-
-  // Subinterogare cu join explicit (în interogările relaționale Drizzle redenumește tabela
-  // „products”, așa că o subinterogare corelată către brands ar referi greșit coloanele).
-  const haystack = sql`${plain(products.name)} || ' ' || coalesce(${products.sku}, '') || ' ' || ${plain(sql`coalesce(${brands.name}, '')`)}`;
-  const matching = db
-    .select({ id: products.id })
-    .from(products)
-    .leftJoin(brands, eq(brands.id, products.brandId))
-    .where(and(...words.map((w) => sql`${haystack} like ${"%" + w + "%"}`)));
-  const where = and(PUBLIC, inArray(products.id, matching));
-
-  const [items, [{ total }]] = await Promise.all([
-    db.query.products.findMany({
-      where,
-      orderBy: orderFor(sort),
-      limit: PAGE_SIZE,
-      offset: (page - 1) * PAGE_SIZE,
-      columns: cardColumns,
-      with: cardWith,
-    }),
-    db.select({ total: count() }).from(products).where(where),
-  ]);
-  return { items, total, pages: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
 }
 
 /* ───────────── Branduri ───────────── */

@@ -1,7 +1,6 @@
 import "@fontsource-variable/geologica/full.css";
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
-import { CategorySidebar } from "@/components/category-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { AnnouncementBar } from "@/components/store-info";
@@ -35,32 +34,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AnnouncementBar />
         </Suspense>
         <SiteHeader />
-        <div className="mx-auto grid w-full max-w-[96rem] flex-1 gap-8 px-4 pt-6 sm:px-8 lg:grid-cols-[15.5rem_minmax(0,1fr)] lg:gap-10">
-          <aside className="no-scrollbar sticky top-24 hidden h-[calc(100dvh-7rem)] overflow-y-auto pb-10 lg:block">
-            <Suspense fallback={<SidebarSkeleton />}>
-              <CategorySidebar />
-            </Suspense>
-          </aside>
-          <main id="continut" className="min-w-0">
-            {children}
-          </main>
-        </div>
+        <main
+          id="continut"
+          className="mx-auto w-full max-w-[96rem] min-w-0 flex-1 px-4 pt-6 sm:px-8"
+        >
+          {children}
+        </main>
         <SiteFooter />
       </body>
     </html>
-  );
-}
-
-function SidebarSkeleton() {
-  return (
-    <div className="flex flex-col gap-2">
-      {Array.from({ length: 14 }, (_, i) => (
-        <div
-          key={i}
-          className="bg-mineral-deep h-6 animate-pulse rounded-lg"
-          style={{ width: `${60 + ((i * 17) % 35)}%` }}
-        />
-      ))}
-    </div>
   );
 }

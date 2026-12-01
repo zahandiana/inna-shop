@@ -32,9 +32,9 @@ async function World({ params, searchParams }: Props) {
   const w = WORLDS.find((x) => x.key === world);
   if (!w) notFound();
 
-  const cats = (await getCategoriesWithCounts()).filter(
-    (c) => !c.parentId && worldOfCategory(c.slug).key === w.key && c.count > 0,
-  );
+  const cats = (await getCategoriesWithCounts())
+    .filter((c) => !c.parentId && worldOfCategory(c.slug).key === w.key && c.count > 0)
+    .sort((a, b) => b.count - a.count);
 
   return (
     <ListingView
@@ -42,11 +42,14 @@ async function World({ params, searchParams }: Props) {
       description={w.description}
       crumbs={[{ label: "Acasă", href: "/" }, { label: w.name }]}
       base={worldPath(w.key)}
-      categoryIds={cats.map((c) => c.id)}
+      scope={{ categoryIds: cats.map((c) => c.id) }}
       searchParams={sp}
-      chips={cats
-        .sort((a, b) => b.count - a.count)
-        .map((c) => ({ label: c.name, href: categoryPath(c.slug), count: c.count }))}
+      categoryTitle="Categorii"
+      categoryLinks={cats.map((c) => ({
+        name: c.name,
+        href: categoryPath(c.slug),
+        count: c.count,
+      }))}
     />
   );
 }

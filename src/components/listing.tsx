@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { SORTS, type SortKey } from "@/lib/queries";
 
 /** Construiește un URL păstrând filtrele curente. */
 export function withParams(
@@ -14,32 +13,6 @@ export function withParams(
   }
   const qs = sp.toString();
   return qs ? `${base}?${qs}` : base;
-}
-
-export function SortBar({
-  base,
-  current,
-  keep,
-}: {
-  base: string;
-  current: SortKey;
-  keep: Record<string, string | undefined>;
-}) {
-  return (
-    <nav aria-label="Sortare" className="no-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1">
-      {SORTS.map((s) => (
-        <Link
-          key={s.key}
-          href={withParams(base, { ...keep, sort: s.key })}
-          aria-current={s.key === current ? "true" : undefined}
-          className="capsule text-ink/75 hover:text-ink aria-[current=true]:bg-ink aria-[current=true]:text-porcelain inline-flex h-10 shrink-0 items-center px-4 text-sm transition-colors"
-          scroll={false}
-        >
-          {s.label}
-        </Link>
-      ))}
-    </nav>
-  );
 }
 
 export function Pagination({
