@@ -73,6 +73,7 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
   // ── Atribute globale (pa_*) + termeni ──
   const attrs = (await wp.wc<WcAttribute[]>("/products/attributes")).data;
   let termCount = 0;
+  let orphanAttributes = 0;
   for (const a of attrs) {
     const [row] = await db
       .insert(schema.attributes)
@@ -82,7 +83,19 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
         set: conflictUpdateAll(schema.attributes),
       })
       .returning({ id: schema.attributes.id });
-    const terms = await wp.all<WcAttributeTerm>("wc", `/products/attributes/${a.id}/terms`);
+    let terms: WcAttributeTerm[];
+    try {
+      terms = await wp.all<WcAttributeTerm>("wc", `/products/attributes/${a.id}/terms`);
+    } catch (e) {
+      // Atribut „orfan” (taxonomia pa_* nu mai e înregistrată — frecvent după importuri):
+      // păstrăm atributul, fără termeni, și continuăm.
+      if (!/HTTP 404|taxonomy_invalid/.test((e as Error).message)) throw e;
+      console.warn(
+        `  ⚠ Atributul „${a.name}” (#${a.id}, ${a.slug}) nu are taxonomie validă — sar peste termeni.`,
+      );
+      orphanAttributes++;
+      continue;
+    }
     for (const t of terms) {
       await db
         .insert(schema.attributeTerms)
@@ -102,6 +115,7 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
   }
   stats.attributes = attrs.length;
   stats.attributeTerms = termCount;
+  if (orphanAttributes) stats.orphanAttributes = orphanAttributes;
   return stats;
 }
 

@@ -19,6 +19,11 @@ import {
 } from "../utils";
 import { wpIdMap } from "./taxonomies";
 
+const TYPES = new Set(["simple", "variable", "grouped", "external"]);
+/** Tipuri adăugate de plugin-uri (bundle, subscription…) → „simple”; originalul rămâne în wpRaw. */
+const productType = (t: string) =>
+  (TYPES.has(t) ? t : "simple") as "simple" | "variable" | "grouped" | "external";
+
 const STOCK = new Set(["instock", "outofstock", "onbackorder"]);
 const stock = (s: string) =>
   (STOCK.has(s) ? s : "instock") as "instock" | "outofstock" | "onbackorder";
@@ -58,7 +63,7 @@ export async function products(ctx: Ctx): Promise<StepResult> {
 
     const values = {
       wpId: p.id,
-      type: p.type,
+      type: productType(p.type),
       status: p.status,
       name: decodeEntities(p.name),
       slug: p.slug || `produs-${p.id}`,
