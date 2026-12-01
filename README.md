@@ -184,3 +184,13 @@ Până atunci comenzile merg normal, iar în admin apare că facturarea nu e con
 - Comenzile importate din WordPress nu se refacturează (au fost facturate de vechiul plugin).
 - Toate apelurile către SmartBill sunt în `src/lib/invoicing/smartbill.ts`. La activare,
   emite o primă factură de test pe o serie de test și verific-o în SmartBill.
+
+## Livrare (AWB)
+
+În pagina comenzii din admin, secțiunea „Livrare (AWB)”: alegi curierul, scrii AWB-ul și,
+opțional, linkul de urmărire. Clientul primește e-mail cu AWB-ul (și suma de plată la
+ramburs) și vede coletul în pagina comenzii. AWB-urile greșite se pot anula.
+
+Generarea automată prin **Colete Online** se adaugă la conectarea contului
+(`COLETE_ONLINE_CLIENT_ID` / `COLETE_ONLINE_CLIENT_SECRET`): AWB-urile create
+automat folosesc aceeași secțiune, cu `provider = "coleteonline"`.

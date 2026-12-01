@@ -57,7 +57,7 @@ export function InvoicePanel({
         </p>
       ) : null}
 
-      {!cfg.configured ? (
+      {!cfg.configured && !invoices.length ? (
         <p className="text-moss">
           Facturarea automată nu este conectată încă. După ce adaugi cheile SmartBill în
           configurare, facturile se emit singure și apar aici.

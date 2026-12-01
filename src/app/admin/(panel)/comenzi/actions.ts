@@ -6,6 +6,7 @@ import { db, schema } from "@/db";
 import { ORDER_STATUSES } from "@/lib/admin/orders";
 import { countLabel } from "@/lib/format";
 import { requireAdmin } from "@/lib/auth/session";
+import { cleanTrackingUrl, notifyShipment } from "@/lib/shipping";
 import { autoInvoice, issueInvoice, resolveUncertain, reverseInvoice } from "@/lib/invoicing";
 
 const VALID = new Set<string>(ORDER_STATUSES.map((s) => s.key));
@@ -139,6 +140,74 @@ export async function addOrderNote(orderId: number, form: FormData) {
     .slice(0, 2000);
   if (note) {
     await db.insert(schema.orderNotes).values({ orderId, author: admin.name, note });
+  }
+  redirect(`/admin/comenzi/${orderId}/`);
+}
+
+/** AWB introdus manual (orice curier); opțional anunță clientul. */
+export async function addShipmentAction(orderId: number, form: FormData) {
+  const admin = await requireAdmin(["owner", "orders"]);
+  const courier = String(form.get("courier") ?? "")
+    .trim()
+    .slice(0, 60);
+  const awb = String(form.get("awb") ?? "")
+    .replace(/\s+/g, "")
+    .slice(0, 80);
+  const rawUrl = String(form.get("trackingUrl") ?? "");
+  const trackingUrl = cleanTrackingUrl(rawUrl);
+  const back = `/admin/comenzi/${orderId}/`;
+  if (!courier || !/^[A-Za-z0-9-]{4,80}$/.test(awb)) {
+    redirect(
+      `${back}?eroare_awb=${encodeURIComponent("Alege curierul și completează numărul AWB.")}`,
+    );
+  }
+  if (rawUrl.trim() && !trackingUrl) {
+    redirect(
+      `${back}?eroare_awb=${encodeURIComponent("Linkul de urmărire trebuie să înceapă cu https://")}`,
+    );
+  }
+  const order = await db.query.orders.findFirst({ where: eq(schema.orders.id, orderId) });
+  if (!order) redirect("/admin/comenzi/");
+  const [shipment] = await db
+    .insert(schema.shipments)
+    .values({
+      orderId,
+      courier,
+      awb,
+      trackingUrl,
+      codAmount: order.paymentMethod === "cod" && !order.paidAt ? order.total : null,
+      createdBy: admin.name,
+    })
+    .returning();
+  let notified = false;
+  if (form.get("notify") === "on") {
+    notified = await notifyShipment(shipment, order);
+    if (notified) {
+      await db
+        .update(schema.shipments)
+        .set({ notifiedAt: new Date() })
+        .where(eq(schema.shipments.id, shipment.id));
+    }
+  }
+  await db.insert(schema.orderNotes).values({
+    orderId,
+    author: admin.name,
+    note: `AWB ${courier} ${awb} adăugat.${notified ? " Clientul a fost anunțat pe e-mail." : ""}`,
+  });
+  redirect(`${back}?awb=1`);
+}
+
+export async function cancelShipmentAction(orderId: number, shipmentId: number) {
+  const admin = await requireAdmin(["owner", "orders"]);
+  const [s] = await db
+    .update(schema.shipments)
+    .set({ status: "cancelled", updatedAt: new Date() })
+    .where(and(eq(schema.shipments.id, shipmentId), eq(schema.shipments.orderId, orderId)))
+    .returning();
+  if (s) {
+    await db
+      .insert(schema.orderNotes)
+      .values({ orderId, author: admin.name, note: `AWB ${s.courier} ${s.awb} anulat.` });
   }
   redirect(`/admin/comenzi/${orderId}/`);
 }

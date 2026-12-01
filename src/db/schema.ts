@@ -396,6 +396,34 @@ export const invoices = pgTable(
   ],
 );
 
+/**
+ * Expedieri (AWB). Acum se introduc manual din admin; integrarea Colete Online
+ * le va crea automat (provider = "coleteonline").
+ */
+export const shipments = pgTable(
+  "shipments",
+  {
+    id: serial("id").primaryKey(),
+    orderId: integer("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    /** manual | coleteonline */
+    provider: varchar("provider", { length: 30 }).notNull().default("manual"),
+    courier: varchar("courier", { length: 60 }).notNull(),
+    awb: varchar("awb", { length: 80 }).notNull(),
+    trackingUrl: text("tracking_url"),
+    /** active | cancelled */
+    status: varchar("status", { length: 20 }).notNull().default("active"),
+    /** suma de încasat de curier la ramburs */
+    codAmount: money("cod_amount"),
+    createdBy: text("created_by"),
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
+    meta: jsonb("meta"),
+    ...timestamps,
+  },
+  (t) => [index("shipments_order_idx").on(t.orderId), index("shipments_awb_idx").on(t.awb)],
+);
+
 export const coupons = pgTable("coupons", {
   id: serial("id").primaryKey(),
   wpId: integer("wp_id").unique(),
@@ -618,6 +646,11 @@ export const ordersRelations = relations(orders, ({ one, many }) => ({
   items: many(orderItems),
   notes: many(orderNotes),
   invoices: many(invoices),
+  shipments: many(shipments),
+}));
+
+export const shipmentsRelations = relations(shipments, ({ one }) => ({
+  order: one(orders, { fields: [shipments.orderId], references: [orders.id] }),
 }));
 
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({

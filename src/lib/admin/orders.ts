@@ -88,6 +88,7 @@ export async function getAdminOrder(id: number) {
       notes: { orderBy: desc(schema.orderNotes.id) },
       customer: { columns: { id: true, email: true } },
       invoices: { orderBy: desc(schema.invoices.id) },
+      shipments: { orderBy: desc(schema.shipments.id) },
     },
   });
 }

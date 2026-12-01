@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import type { Address } from "@/db/schema";
 import { InvoicePanel } from "@/components/admin/invoice-panel";
+import { ShipmentPanel } from "@/components/admin/shipment-panel";
 import { getAdminOrder, ORDER_STATUSES, STATUS_TONE } from "@/lib/admin/orders";
 import { requireAdmin } from "@/lib/auth/session";
 import { STATUS_LABEL } from "@/lib/checkout/orders";
@@ -181,6 +182,13 @@ async function OrderDetail({ params, searchParams }: Props) {
               </button>
             </form>
           </section>
+
+          <ShipmentPanel
+            orderId={o.id}
+            shipments={o.shipments}
+            error={typeof sp.eroare_awb === "string" ? sp.eroare_awb : undefined}
+            flash={sp.awb === "1"}
+          />
 
           <InvoicePanel
             orderId={o.id}

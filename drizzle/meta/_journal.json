@@ -29,6 +29,13 @@
       "when": 1796162881201,
       "tag": "0003_invoices",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796163375230,
+      "tag": "0004_shipments",
+      "breakpoints": true
     }
   ]
 }

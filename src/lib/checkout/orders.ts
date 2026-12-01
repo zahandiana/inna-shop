@@ -18,7 +18,13 @@ export async function getOrderByKey(number: string, key: string) {
         sql<boolean>`exists (select 1 from invoices i where i.order_id = ${schema.orders.id}
         and i.kind = 'invoice' and i.status = 'issued')`.as("has_invoice"),
     },
-    with: { items: { orderBy: asc(schema.orderItems.id) } },
+    with: {
+      items: { orderBy: asc(schema.orderItems.id) },
+      shipments: {
+        where: eq(schema.shipments.status, "active"),
+        columns: { courier: true, awb: true, trackingUrl: true },
+      },
+    },
   });
 }
 

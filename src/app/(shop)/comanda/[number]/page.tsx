@@ -112,6 +112,24 @@ async function Order({ params, searchParams }: Props) {
             </dd>
           </div>
         </dl>
+        {order.shipments.length ? (
+          <div className="bg-glow-soft mt-4 rounded-2xl px-4 py-3 text-sm">
+            <p className="font-medium">Coletul a plecat spre tine</p>
+            {order.shipments.map((s) => (
+              <p key={s.awb}>
+                {s.courier}, AWB {s.awb}
+                {s.trackingUrl ? (
+                  <>
+                    {" · "}
+                    <a href={s.trackingUrl} target="_blank" rel="noreferrer" className="underline">
+                      urmărește coletul
+                    </a>
+                  </>
+                ) : null}
+              </p>
+            ))}
+          </div>
+        ) : null}
         {order.hasInvoice ? (
           <a
             href={`/comanda/${encodeURIComponent(order.number)}/factura/?cheie=${encodeURIComponent(key)}`}
