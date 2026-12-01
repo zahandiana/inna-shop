@@ -19,6 +19,25 @@ const cardColumns = {
   type: true,
 } as const;
 
+/**
+ * Prețul de referință pentru reduceri (Directiva Omnibus): cel mai mic preț practicat în
+ * ultimele 30 de zile înainte de prețul curent. Fără istoric → prețul întreg.
+ */
+export const refPriceSql = sql<string | null>`coalesce((
+  select min(x.price) from (
+    select ph.price from price_history ph
+    where ph.product_id = ${products.id}
+      and ph.changed_at > now() - interval '30 days'
+      and ph.id <> (select max(h.id) from price_history h where h.product_id = ${products.id})
+    union all
+    (select ph.price from price_history ph
+      where ph.product_id = ${products.id} and ph.changed_at <= now() - interval '30 days'
+      order by ph.changed_at desc limit 1)
+  ) x
+), ${products.regularPrice})`;
+
+const cardExtras = { refPrice: refPriceSql.as("ref_price") };
+
 const cardWith = {
   primaryCategory: { columns: { slug: true } },
   brand: { columns: { name: true } },
@@ -180,7 +199,7 @@ function filterConds(f: ListingFilters, except: Facet[] = []): (SQL | undefined)
     !skip.has("price") && f.priceMin ? sql`${products.price} >= ${f.priceMin}` : undefined,
     !skip.has("price") && f.priceMax ? sql`${products.price} <= ${f.priceMax}` : undefined,
     !skip.has("stock") && f.inStock ? ne(products.stockStatus, "outofstock") : undefined,
-    !skip.has("sale") && f.sale ? sql`${products.price} < ${products.regularPrice}` : undefined,
+    !skip.has("sale") && f.sale ? sql`${products.price} < ${refPriceSql}` : undefined,
   ];
 }
 
@@ -200,6 +219,7 @@ export async function getListing(
       limit: size,
       offset: (opts.page - 1) * size,
       columns: cardColumns,
+      extras: cardExtras,
       with: cardWith,
     }),
     db.select({ total: count() }).from(products).where(where),
@@ -229,7 +249,7 @@ export async function getFacets(scope: Scope, f: ListingFilters) {
       .groupBy(brands.id)
       .orderBy(desc(sql`count(*)`), asc(brands.name)),
     countWhere(ne(products.stockStatus, "outofstock"), ["stock"]),
-    countWhere(sql`${products.price} < ${products.regularPrice}`, ["sale"]),
+    countWhere(sql`${products.price} < ${refPriceSql}`, ["sale"]),
     // Etichetele se combină cu ȘI, deci numărul unei etichete include celelalte bifate.
     Promise.all(TAGS.map((t) => countWhere(tagCond(t.key), []))),
     db
@@ -274,6 +294,7 @@ export async function getLatestProducts(limit = 12) {
     orderBy: desc(products.publishedAt),
     limit,
     columns: cardColumns,
+    extras: cardExtras,
     with: cardWith,
   });
 }
@@ -281,6 +302,7 @@ export async function getLatestProducts(limit = 12) {
 export async function getProductBySlug(slug: string) {
   return db.query.products.findFirst({
     where: and(eq(products.slug, slug), eq(products.status, "publish")),
+    extras: cardExtras,
     with: {
       primaryCategory: { columns: { id: true, name: true, slug: true } },
       brand: { columns: { name: true, slug: true } },
@@ -302,6 +324,7 @@ export async function getRelatedProducts(productId: number, categoryId: number |
     orderBy: [desc(products.totalSales), desc(products.publishedAt)],
     limit,
     columns: cardColumns,
+    extras: cardExtras,
     with: cardWith,
   });
 }
@@ -356,6 +379,7 @@ export async function getBestSellers(limit = 8) {
     orderBy: [desc(products.totalSales), desc(products.publishedAt)],
     limit,
     columns: cardColumns,
+    extras: cardExtras,
     with: cardWith,
   });
 }

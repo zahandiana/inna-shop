@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { AddToCart } from "@/components/cart/add-to-cart";
 import { ProductGrid } from "@/components/product-card";
 import { ProductGallery } from "@/components/product-gallery";
-import { formatPrice, isOnSale, mediaUrl } from "@/lib/format";
+import { formatPrice, mediaUrl, referencePrice } from "@/lib/format";
 import { parseQuantity, productBadges, unitPrice } from "@/lib/product-facts";
 import { getProductBySlug, getRelatedProducts, getStoreFacts } from "@/lib/queries";
 import { categoryPath, productPath } from "@/lib/urls";
@@ -61,7 +61,8 @@ async function Product({ params }: Pick<Props, "params">) {
   const badges = productBadges(p.name);
   const url = productPath(p.slug, canonicalCat);
   const images = p.images.map((i) => ({ src: mediaUrl(i.sourceUrl) ?? "", alt: i.alt }));
-  const sale = isOnSale(p);
+  const ref = referencePrice(p);
+  const sale = ref !== null;
   const out = p.stockStatus === "outofstock";
   const specs = p.attributes.filter((a) => a.visible && a.options.length);
   const world = p.primaryCategory ? worldOfCategory(p.primaryCategory.slug) : null;
@@ -148,10 +149,15 @@ async function Product({ params }: Pick<Props, "params">) {
               </span>
               {sale ? (
                 <span className="tabular text-moss pb-1.5 text-lg line-through">
-                  {formatPrice(p.regularPrice)}
+                  {formatPrice(ref)}
                 </span>
               ) : null}
               {perUnit ? <span className="tabular text-moss w-full text-sm">{perUnit}</span> : null}
+              {sale ? (
+                <span className="text-moss w-full text-xs">
+                  Prețul tăiat este cel mai mic preț din ultimele 30 de zile înainte de reducere.
+                </span>
+              ) : null}
             </div>
 
             <p className="flex items-center gap-2.5 text-sm">

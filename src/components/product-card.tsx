@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { QuickAdd } from "@/components/cart/add-to-cart";
-import { formatPrice, isOnSale, mediaUrl } from "@/lib/format";
+import { formatPrice, mediaUrl, referencePrice } from "@/lib/format";
 import { productBadges, unitPrice } from "@/lib/product-facts";
 import type { ProductCardData } from "@/lib/queries";
 import { productPath } from "@/lib/urls";
@@ -14,7 +14,8 @@ export function ProductCard({
 }) {
   const img = product.images[0];
   const src = mediaUrl(img?.sourceUrl);
-  const sale = isOnSale(product);
+  const ref = referencePrice(product);
+  const sale = ref !== null;
   const href = productPath(product.slug, product.primaryCategory?.slug);
   const out = product.stockStatus === "outofstock";
   const badges = productBadges(product.name);
@@ -35,7 +36,7 @@ export function ProductCard({
         <span className="absolute top-3 left-3 flex flex-wrap gap-1.5">
           {sale ? (
             <span className="capsule bg-glow text-ink px-2.5 py-1 text-xs font-semibold">
-              −{Math.round((1 - Number(product.price) / Number(product.regularPrice)) * 100)}%
+              −{Math.round((1 - Number(product.price) / Number(ref)) * 100)}%
             </span>
           ) : null}
           {badges.map((b) => (
@@ -58,8 +59,11 @@ export function ProductCard({
         <div className="mt-auto flex items-end justify-between gap-3 pt-2">
           <div className="flex flex-col">
             {sale ? (
-              <span className="tabular text-moss text-xs line-through">
-                {formatPrice(product.regularPrice)}
+              <span
+                className="tabular text-moss text-xs line-through"
+                title="Cel mai mic preț din ultimele 30 de zile"
+              >
+                {formatPrice(ref)}
               </span>
             ) : null}
             <span className="tabular text-lg font-semibold tracking-tight">

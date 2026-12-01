@@ -2,7 +2,7 @@
  * Produse (toate statusurile), variații, imagini, categorii, etichete, branduri, recenzii.
  * Rulează după `taxonomies`.
  */
-import { inArray, isNull } from "drizzle-orm";
+import { inArray, isNull, sql } from "drizzle-orm";
 import { schema } from "../../../src/db";
 import { limited, type Ctx, type StepResult } from "../context";
 import type { WcProduct, WcReview, WcVariation } from "../wc-types";
@@ -173,6 +173,23 @@ export async function products(ctx: Ctx): Promise<StepResult> {
       for (const c of chunk(imageRows, 500))
         await tx.insert(schema.productImages).values(c).onConflictDoNothing();
     });
+
+    // Istoric de prețuri: înregistrăm prețul curent dacă diferă de ultima intrare.
+    await db.execute(sql`
+      insert into price_history (product_id, price, regular_price, source)
+      select p.id, p.price, p.regular_price, 'wordpress' from products p
+      where p.id in (${sql.join(
+        kept.map((k) => sql`${idByWp.get(k.id)!}`),
+        sql`, `,
+      )})
+        and not exists (
+          select 1 from (
+            select h.price, h.regular_price from price_history h
+            where h.product_id = p.id order by h.changed_at desc, h.id desc limit 1
+          ) last
+          where last.price is not distinct from p.price
+            and last.regular_price is not distinct from p.regular_price
+        )`);
 
     const variable = kept.filter((p) => p.type === "variable" && p.variations.length);
     const lists = await mapLimit(variable, 6, (p) =>

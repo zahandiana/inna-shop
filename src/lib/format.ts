@@ -23,8 +23,25 @@ export function mediaUrl(src: string | null | undefined): string | null {
   return m ? `/uploads/${m[1]}` : src;
 }
 
-export function isOnSale(p: { price: string | null; regularPrice: string | null }) {
-  return !!p.price && !!p.regularPrice && Number(p.price) < Number(p.regularPrice);
+/**
+ * Prețul tăiat afișat la o reducere: prețul de referință (cel mai mic din ultimele 30 de zile),
+ * dacă există; altfel prețul întreg. Întoarce null dacă nu e reducere.
+ */
+export function referencePrice(p: {
+  price: string | null;
+  regularPrice: string | null;
+  refPrice?: string | null;
+}): string | null {
+  const ref = p.refPrice ?? p.regularPrice;
+  return p.price && ref && Number(p.price) < Number(ref) ? ref : null;
+}
+
+export function isOnSale(p: {
+  price: string | null;
+  regularPrice: string | null;
+  refPrice?: string | null;
+}) {
+  return referencePrice(p) !== null;
 }
 
 const intFormatter = new Intl.NumberFormat("ro-RO");
