@@ -1,0 +1,98 @@
+"use server";
+
+import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { redirect } from "next/navigation";
+import { db, schema } from "@/db";
+import { ORDER_STATUSES } from "@/lib/admin/orders";
+import { countLabel } from "@/lib/format";
+import { requireAdmin } from "@/lib/auth/session";
+
+const VALID = new Set<string>(ORDER_STATUSES.map((s) => s.key));
+const RELEASES_STOCK = new Set(["cancelled", "refunded", "failed"]);
+
+/** Schimbă statusul comenzii; la anulare poate repune produsele în stoc. */
+export async function updateOrderStatus(orderId: number, form: FormData) {
+  const admin = await requireAdmin(["owner", "orders"]);
+  const status = String(form.get("status") ?? "");
+  const restock = form.get("restock") === "on";
+  if (!VALID.has(status)) redirect(`/admin/comenzi/${orderId}/?eroare=status`);
+
+  await db.transaction(async (tx) => {
+    const order = await tx.query.orders.findFirst({
+      where: eq(schema.orders.id, orderId),
+      with: { items: true },
+    });
+    if (!order || order.status === status) return;
+
+    const now = new Date();
+    await tx
+      .update(schema.orders)
+      .set({
+        status,
+        completedAt: status === "completed" ? (order.completedAt ?? now) : order.completedAt,
+        updatedAt: now,
+      })
+      .where(eq(schema.orders.id, orderId));
+
+    // Stocul se eliberează o singură dată (meta.stockReleased) și se rezervă din nou
+    // dacă o comandă anulată e reactivată. Doar pentru comenzile plasate pe site-ul nou.
+    const meta = (order.meta ?? {}) as Record<string, unknown>;
+    const released = meta.stockReleased === true;
+    let direction = 0;
+    if (order.source === "site") {
+      if (restock && RELEASES_STOCK.has(status) && !released) direction = 1;
+      else if (!RELEASES_STOCK.has(status) && released) direction = -1;
+    }
+    let moved = 0;
+    if (direction) {
+      for (const i of order.items) {
+        if (!i.productId) continue;
+        const qty = i.quantity * direction;
+        const r = await tx
+          .update(schema.products)
+          .set({
+            stockQuantity: sql`${schema.products.stockQuantity} + ${qty}`,
+            stockStatus: sql`case when ${schema.products.stockQuantity} + ${qty} > 0 then 'instock'::stock_status else 'outofstock'::stock_status end`,
+          })
+          .where(
+            and(
+              eq(schema.products.id, i.productId),
+              eq(schema.products.manageStock, true),
+              isNotNull(schema.products.stockQuantity),
+            ),
+          )
+          .returning({ id: schema.products.id });
+        moved += r.length;
+      }
+      await tx
+        .update(schema.orders)
+        .set({ meta: { ...meta, stockReleased: direction === 1 } })
+        .where(eq(schema.orders.id, orderId));
+    }
+    const label = ORDER_STATUSES.find((s) => s.key === status)?.label ?? status;
+    await tx.insert(schema.orderNotes).values({
+      orderId,
+      author: admin.name,
+      note: [
+        `Status schimbat în „${label}”.`,
+        moved
+          ? `${direction === 1 ? "Repus în stoc" : "Rezervat din nou din stoc"}: ${countLabel(moved, "produs", "produse")}.`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" "),
+    });
+  });
+  redirect(`/admin/comenzi/${orderId}/?salvat=1`);
+}
+
+export async function addOrderNote(orderId: number, form: FormData) {
+  const admin = await requireAdmin(["owner", "orders"]);
+  const note = String(form.get("note") ?? "")
+    .trim()
+    .slice(0, 2000);
+  if (note) {
+    await db.insert(schema.orderNotes).values({ orderId, author: admin.name, note });
+  }
+  redirect(`/admin/comenzi/${orderId}/`);
+}

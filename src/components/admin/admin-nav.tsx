@@ -7,9 +7,10 @@ const ITEMS = [
   { href: "/admin/", label: "Panou", exact: true },
   { href: "/admin/produse/", label: "Produse" },
   { href: "/admin/produse/nou/", label: "Adaugă produs", exact: true },
+  { href: "/admin/comenzi/", label: "Comenzi" },
 ];
 
-const SOON = ["Comenzi", "Clienți", "Cupoane", "Marketplace-uri"];
+const SOON = ["Clienți", "Cupoane", "Marketplace-uri"];
 
 export function AdminNav() {
   const path = usePathname();

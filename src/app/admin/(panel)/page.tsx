@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { getOrderCounts } from "@/lib/admin/orders";
 import { getDashboardStats } from "@/lib/admin/products";
 import { requireAdmin } from "@/lib/auth/session";
 
@@ -15,8 +16,20 @@ export default function AdminHome() {
 
 async function Dashboard() {
   const admin = await requireAdmin();
-  const s = await getDashboardStats();
+  const [s, oc] = await Promise.all([getDashboardStats(), getOrderCounts()]);
   const cards = [
+    {
+      label: "Comenzi de procesat",
+      value: oc.toProcess,
+      href: "/admin/comenzi/?status=processing",
+      warn: oc.toProcess > 0,
+    },
+    {
+      label: "Cereri de retragere deschise",
+      value: oc.withdrawals,
+      href: "/admin/comenzi/?retragere=1",
+      warn: oc.withdrawals > 0,
+    },
     {
       label: "Produse publicate",
       value: s.products.published,
@@ -29,13 +42,8 @@ async function Dashboard() {
       href: "/admin/produse/?status=publish&stoc=outofstock",
       warn: s.products.outOfStock > 0,
     },
-    {
-      label: "Publicate, fără imagine",
-      value: s.products.noImage,
-      href: "/admin/produse/?status=publish",
-      warn: s.products.noImage > 0,
-    },
-    { label: "Comenzi în ultimele 30 de zile", value: s.orders.last30 },
+    { label: "Publicate, fără imagine", value: s.products.noImage, warn: s.products.noImage > 0 },
+    { label: "Comenzi în ultimele 30 de zile", value: s.orders.last30, href: "/admin/comenzi/" },
     { label: "Modificate în adminul nou", value: s.products.editedLocally },
   ];
 
