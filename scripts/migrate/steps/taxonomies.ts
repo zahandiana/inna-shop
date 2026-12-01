@@ -5,7 +5,7 @@ import { eq, isNotNull } from "drizzle-orm";
 import { schema } from "../../../src/db";
 import type { Ctx, StepResult } from "../context";
 import type { WcAttribute, WcAttributeTerm, WcBrand, WcCategory, WcTerm } from "../wc-types";
-import { conflictUpdateAll, decodeEntities } from "../utils";
+import { conflictUpdateAll, decodeEntities, warn } from "../utils";
 
 export async function taxonomies(ctx: Ctx): Promise<StepResult> {
   const { db, wp } = ctx;
@@ -70,7 +70,7 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
     }
     stats.brands = brands.length;
   } catch (e) {
-    console.warn(`  ⚠ Branduri indisponibile: ${(e as Error).message.split("\n")[0]}`);
+    warn("Branduri indisponibile", (e as Error).message.split("\n")[0]);
   }
 
   // ── Atribute globale (pa_*) + termeni ──
@@ -94,12 +94,15 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
       // Atribut „orfan” (taxonomia pa_* nu mai e înregistrată — frecvent după importuri):
       // păstrăm atributul, fără termeni, și continuăm.
       if (!/HTTP 404|taxonomy_invalid/.test((e as Error).message)) throw e;
-      console.warn(
-        `  ⚠ Atributul „${a.name}” (#${a.id}, ${a.slug}) nu are taxonomie validă — sar peste termeni.`,
-      );
+      warn("Atribute fără taxonomie (păstrate fără valori)", `„${a.name}” #${a.id} (${a.slug})`);
       orphanAttributes++;
       continue;
     }
+    const existingTerms = await db
+      .select({ slug: schema.attributeTerms.slug, wpId: schema.attributeTerms.wpId })
+      .from(schema.attributeTerms)
+      .where(eq(schema.attributeTerms.attributeId, row.id));
+    const termSlugs = createSlugAllocator(existingTerms, `valori ${a.slug}`);
     for (const t of terms) {
       await db
         .insert(schema.attributeTerms)
@@ -107,7 +110,7 @@ export async function taxonomies(ctx: Ctx): Promise<StepResult> {
           wpId: t.id,
           attributeId: row.id,
           name: decodeEntities(t.name),
-          slug: t.slug,
+          slug: termSlugs.slug(t.slug, t.id),
           menuOrder: t.menu_order ?? 0,
         })
         .onConflictDoUpdate({
@@ -127,30 +130,30 @@ type SlugTable = "categories" | "tags" | "brands" | "attributes";
 
 /**
  * Datele din WordPress pot avea slug-uri duplicate (ex. două atribute „pa_accesorii”
- * după un import). În baza nouă slug-ul e unic, așa că duplicatele primesc sufixul „-<wpId>”.
+ * sau doi termeni „magenta” după importuri). În baza nouă slug-ul e unic, așa că
+ * duplicatele primesc sufixul „-<wpId>”. Determinist: re-rularea dă aceleași slug-uri.
  */
-async function slugAllocator({ db }: Pick<Ctx, "db">, table: SlugTable) {
-  const t = schema[table];
-  const rows = await db.select({ slug: t.slug, wpId: t.wpId }).from(t);
+function createSlugAllocator(rows: { slug: string; wpId: number | null }[], label: string) {
   const owner = new Map(rows.map((r) => [r.slug, r.wpId]));
-  let renamed = 0;
   return {
-    get renamed() {
-      return renamed;
-    },
     slug(slug: string, wpId: number) {
       const cur = owner.get(slug);
-      if (cur === undefined || cur === wpId) {
+      if (cur === undefined || cur === null || cur === wpId) {
         owner.set(slug, wpId);
         return slug;
       }
       const alt = `${slug}-${wpId}`;
-      console.warn(`  ⚠ Slug duplicat „${slug}” (${table} #${wpId}) → „${alt}”`);
+      warn("Slug-uri duplicate (redenumite cu sufix)", `${label}: „${slug}” #${wpId} → „${alt}”`);
       owner.set(alt, wpId);
-      renamed++;
       return alt;
     },
   };
+}
+
+async function slugAllocator({ db }: Pick<Ctx, "db">, table: SlugTable) {
+  const t = schema[table];
+  const rows = await db.select({ slug: t.slug, wpId: t.wpId }).from(t);
+  return createSlugAllocator(rows, table);
 }
 
 type MappedTable = "categories" | "tags" | "brands" | "products" | "productVariants" | "customers";

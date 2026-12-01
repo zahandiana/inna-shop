@@ -20,6 +20,7 @@ import { coupons, customers, orders } from "./steps/orders";
 import { products, reviews } from "./steps/products";
 import { settings } from "./steps/settings";
 import { taxonomies } from "./steps/taxonomies";
+import { flushWarnings, resetWarnings, WARNINGS_FILE } from "./utils";
 import { loadWpEnv, WpClient } from "./wp-client";
 
 const STEPS: Record<string, Step> = {
@@ -78,6 +79,7 @@ async function main() {
 
   console.log(`\nMigrare din ${env.WP_URL} — pași: ${selected.join(" → ")}\n`);
   let failed = false;
+  resetWarnings();
 
   for (const name of selected) {
     console.log(`▶ ${name}`);
@@ -88,6 +90,7 @@ async function main() {
         : await db.insert(schema.migrationRuns).values({ step: name }).returning();
     try {
       const stats = await STEPS[name](ctx);
+      flushWarnings();
       if (run)
         await db
           .update(schema.migrationRuns)
@@ -96,6 +99,7 @@ async function main() {
       console.log(`✓ ${name} (${((Date.now() - t0) / 1000).toFixed(1)}s)`, stats, "\n");
     } catch (e) {
       failed = true;
+      flushWarnings();
       const msg = (e as Error).stack ?? String(e);
       if (run)
         await db
@@ -107,6 +111,7 @@ async function main() {
     }
   }
 
+  console.log(`Avertismentele complete (dacă există) sunt în ${WARNINGS_FILE}`);
   await pool.end();
   // Fără process.exit(): pe Windows o ieșire bruscă cu conexiuni deschise
   // declanșează „Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)”.

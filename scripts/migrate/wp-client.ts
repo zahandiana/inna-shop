@@ -120,7 +120,8 @@ export class WpClient {
     do {
       const res = await this.request<T[]>(api, path, { per_page: 100, ...params, page });
       totalPages = res.totalPages;
-      if (page === 1 && res.total) console.log(`  ${path}: ${res.total} înregistrări`);
+      // Logăm doar listele mari (multe pagini), ca terminalul să rămână lizibil.
+      if (page === 1 && res.totalPages > 1) console.log(`  ${path}: ${res.total} înregistrări`);
       for (const item of res.data) yield item;
       page++;
     } while (page <= totalPages);

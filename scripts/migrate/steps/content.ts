@@ -22,6 +22,7 @@ import {
   Progress,
   rewriteWpUrls,
   uploadsLocalPath,
+  warn,
 } from "../utils";
 
 export async function content(ctx: Ctx): Promise<StepResult> {
@@ -148,7 +149,7 @@ export async function mediaStep(ctx: Ctx): Promise<StepResult> {
         .where(eq(schema.media.id, m.id));
     } catch (e) {
       failed++;
-      console.warn(`  ✗ ${m.src}: ${(e as Error).message}`);
+      warn("Imagini nedescărcate", `${m.src}: ${(e as Error).message}`);
     }
     progress.tick();
   });

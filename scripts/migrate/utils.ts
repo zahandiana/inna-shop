@@ -1,3 +1,4 @@
+import { appendFileSync, writeFileSync } from "node:fs";
 import { getTableColumns, sql, type SQL } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Address, SeoMeta } from "../../src/db/schema";
@@ -161,4 +162,36 @@ export class Progress {
   get count() {
     return this.n;
   }
+}
+
+/* ───────────── Avertismente: în fișier complet, pe ecran doar rezumat ───────────── */
+
+export const WARNINGS_FILE = "migration-warnings.log";
+const warnings = new Map<string, string[]>();
+
+export function resetWarnings() {
+  writeFileSync(WARNINGS_FILE, `# Avertismente migrare — ${new Date().toISOString()}\n`);
+  warnings.clear();
+}
+
+/** Înregistrează un avertisment (grupat pe tip). */
+export function warn(kind: string, message: string) {
+  const list = warnings.get(kind) ?? [];
+  list.push(message);
+  warnings.set(kind, list);
+  try {
+    appendFileSync(WARNINGS_FILE, `[${kind}] ${message}\n`);
+  } catch {
+    /* scrierea în fișier nu trebuie să oprească migrarea */
+  }
+}
+
+/** Afișează rezumatul avertismentelor din pasul curent și le golește. */
+export function flushWarnings() {
+  for (const [kind, list] of warnings) {
+    console.warn(`  ⚠ ${kind}: ${list.length}`);
+    for (const m of list.slice(0, 3)) console.warn(`     · ${m}`);
+    if (list.length > 3) console.warn(`     · … detalii în ${WARNINGS_FILE}`);
+  }
+  warnings.clear();
 }
