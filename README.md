@@ -1,0 +1,115 @@
+# INNA SHOP
+
+Rescrierea magazinului [innashop.ro](https://innashop.ro) din WordPress/WooCommerce în
+**Next.js 16 + React 19 + TypeScript**, cu bază de date proprie **PostgreSQL** (Drizzle ORM).
+WordPress e folosit doar ca **sursă de date** pentru migrare; după lansare se oprește.
+
+## Stack
+
+| Zonă         | Tehnologie                                                      |
+| ------------ | --------------------------------------------------------------- |
+| Frontend     | Next.js 16 (App Router, Cache Components), React 19, Tailwind 4 |
+| Limbaj       | TypeScript (strict)                                             |
+| Bază de date | PostgreSQL 17 + Drizzle ORM (migrări SQL în `drizzle/`)         |
+| Migrare WP   | Scripturi `tsx` care citesc WooCommerce REST v3 + WP REST v2    |
+| CI           | GitHub Actions: format, lint, typecheck, migrări, build         |
+
+## Pornire rapidă
+
+Ai nevoie de **Node.js ≥ 20.9** și **Docker** (pentru Postgres).
+
+```bash
+npm install
+cp .env.example .env          # completează valorile (vezi mai jos)
+npm run db:up                 # pornește Postgres în Docker
+npm run db:migrate            # creează tabelele
+npm run dev                   # http://localhost:3000
+```
+
+## Migrarea din WordPress
+
+### 1. Generează cheile (doar citire) și pune-le în `.env`
+
+- **WooCommerce → Setări → Avansat → REST API → Adaugă cheie** — permisiune **Citire**.
+  Copiază `ck_…` în `WC_CONSUMER_KEY` și `cs_…` în `WC_CONSUMER_SECRET`.
+- **Utilizatori → Profil → Application Passwords** — nume „migrare”. Pune utilizatorul în
+  `WP_USERNAME` și parola generată în `WP_APP_PASSWORD` (pentru ciorne, media, plugin-uri).
+
+> `.env` nu intră niciodată în git. Nu trimite cheile pe chat/email. După lansare, revocă-le.
+
+### 2. Rulează
+
+```bash
+npm run migrate:audit                 # inventar: câte produse, comenzi, plugin-uri → migration-report.json
+npm run migrate -- all --limit=20     # test rapid: 20 de înregistrări per pas
+npm run migrate                       # migrarea completă
+npm run migrate -- media --download-media   # descarcă imaginile în public/uploads
+```
+
+Pașii (în ordine): `settings → taxonomies → products → reviews → customers → orders → coupons →
+content → media → redirects`. Poți rula oricare separat: `npm run migrate -- products orders`.
+Fiecare pas e **idempotent** — re-rularea actualizează datele, nu le dublează. Istoricul
+rulărilor e în tabela `migration_runs`.
+
+| Ce se migrează                                             | Note                                                                   |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Categorii (cu ierarhie), etichete, branduri, atribute      | WooCommerce Brands inclus                                              |
+| Produse simple / variabile + variații, imagini             | toate statusurile; ciornele nu apar pe site                            |
+| Recenzii                                                   |                                                                        |
+| Clienți                                                    | **parolele nu se pot exporta** — clienții vor folosi „Am uitat parola” |
+| Comenzi + produse din comandă (+ notițe cu `--with-notes`) | meta SmartBill / AWB păstrate în `orders.meta`                         |
+| Cupoane                                                    |                                                                        |
+| Pagini și articole                                         | HTML-ul randat (Elementor inclus), cu linkuri și imagini rescrise      |
+| Setări: livrare, taxe, metode de plată                     | fără chei API (sunt filtrate)                                          |
+| Redirect-uri 301                                           | servite de `src/proxy.ts`                                              |
+
+Câmpurile nemodelate explicit sunt păstrate în coloanele `wp_raw` (JSON), ca să nu se piardă nimic.
+
+## SEO — URL-uri identice cu WordPress
+
+| Tip       | URL                              |
+| --------- | -------------------------------- |
+| Produs    | `/shop/<categorie>/<produs>/`    |
+| Categorie | `/product-category/<categorie>/` |
+| Pagină    | `/<cale>/` (ex. `/despre-noi/`)  |
+
+`trailingSlash: true` păstrează slash-ul final. Orice URL vechi diferit ajunge în tabela
+`redirects` și e redirecționat 301.
+
+## Imagini
+
+Implicit, imaginile se servesc de pe vechiul site (cât e online). După
+`npm run migrate -- media --download-media`, setează `NEXT_PUBLIC_MEDIA_SOURCE=local`
+ca să fie servite din `public/uploads`. Pentru producție recomand un storage de obiecte (S3 / R2).
+
+## Comenzi utile
+
+```bash
+npm run typecheck     # next typegen + tsc
+npm run lint
+npm run format
+npm run db:generate   # după ce modifici src/db/schema.ts → creează migrarea SQL
+npm run db:studio     # interfață vizuală pentru baza de date
+```
+
+## Structură
+
+```
+src/
+  app/                 rute Next.js (acasă, /shop, /product-category, pagini catch-all)
+  components/          componente React
+  db/schema.ts         schema bazei de date (sursa adevărului)
+  lib/                 interogări, formatare, URL-uri
+  proxy.ts             redirect-uri 301
+scripts/migrate/       migrarea din WordPress (un fișier per pas în steps/)
+drizzle/               migrări SQL generate
+```
+
+## Ce urmează (roadmap)
+
+1. Coș + checkout (ramburs; plată online — de ales procesatorul)
+2. Cont client: autentificare, istoric comenzi, resetare parolă
+3. Integrări: **SmartBill** (facturare) și **Colete Online** (AWB / curierat)
+4. Admin: produse, comenzi, stocuri
+5. Căutare, filtre, sitemap.xml, e-mailuri tranzacționale
+6. Lansare: migrare finală, schimbare DNS, revocare chei WordPress
