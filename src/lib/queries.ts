@@ -281,4 +281,59 @@ export async function getFooterPages() {
   return rows.filter((r) => !skip.has(r.path) && !r.path.includes("/"));
 }
 
+/* ───────────── Prima pagină ───────────── */
+
+export async function getBestSellers(limit = 8) {
+  return db.query.products.findMany({
+    where: and(PUBLIC, eq(products.stockStatus, "instock")),
+    orderBy: [desc(products.totalSales), desc(products.publishedAt)],
+    limit,
+    columns: cardColumns,
+    with: cardWith,
+  });
+}
+
+/** Categoriile cele mai mari, fiecare cu până la 3 imagini de produs (pentru carduri vizuale). */
+export async function getCategoryTiles(limit = 8) {
+  const cats = (await getCategoriesWithCounts())
+    .filter((c) => !c.parentId && c.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, limit);
+  if (!cats.length) return [];
+  const rows = await db.execute<{ category_id: number; source_url: string }>(sql`
+    select category_id, source_url from (
+      select pc.category_id, pi.source_url,
+             row_number() over (partition by pc.category_id order by p.total_sales desc, p.id desc) as rn
+      from ${productCategories} pc
+      join ${products} p on p.id = pc.product_id
+        and p.status = 'publish' and p.stock_status = 'instock'
+      join ${schema.productImages} pi on pi.product_id = p.id and pi.position = 0
+      where pc.category_id in (${sql.join(
+        cats.map((c) => sql`${c.id}`),
+        sql`, `,
+      )})
+    ) t where rn <= 3`);
+  const images = new Map<number, string[]>();
+  for (const r of rows.rows) {
+    images.set(r.category_id, [...(images.get(r.category_id) ?? []), r.source_url]);
+  }
+  return cats.map((c) => ({ ...c, images: images.get(c.id) ?? [] }));
+}
+
+/** Fapte reale despre magazin, pentru banda de încredere (nimic inventat). */
+export async function getStoreFacts() {
+  const [gw, [brandCount]] = await Promise.all([
+    db.query.settings.findFirst({ where: eq(schema.settings.key, "wc.payment_gateways") }),
+    db
+      .select({ n: sql<number>`count(distinct ${products.brandId})::int` })
+      .from(products)
+      .where(PUBLIC),
+  ]);
+  const gateways = ((gw?.value as { id: string; title: string }[] | undefined) ?? []).map((g) => ({
+    id: g.id,
+    title: g.title,
+  }));
+  return { gateways, brandCount: brandCount?.n ?? 0 };
+}
+
 export type ProductCardData = Awaited<ReturnType<typeof getLatestProducts>>[number];

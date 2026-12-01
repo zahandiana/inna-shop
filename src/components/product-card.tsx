@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { QuickAdd } from "@/components/cart/add-to-cart";
 import { formatPrice, isOnSale, mediaUrl } from "@/lib/format";
+import { productBadges, unitPrice } from "@/lib/product-facts";
 import type { ProductCardData } from "@/lib/queries";
 import { productPath } from "@/lib/urls";
 
@@ -16,6 +17,8 @@ export function ProductCard({
   const sale = isOnSale(product);
   const href = productPath(product.slug, product.primaryCategory?.slug);
   const out = product.stockStatus === "outofstock";
+  const badges = productBadges(product.name);
+  const perUnit = out ? null : unitPrice(product.price, product.name);
 
   return (
     <article className="group flex flex-col gap-3">
@@ -29,11 +32,21 @@ export function ProductCard({
             className={`size-full object-contain mix-blend-multiply transition-transform duration-700 ease-[var(--ease-lab)] group-hover:scale-[1.04] ${out ? "opacity-50" : ""}`}
           />
         ) : null}
-        {sale ? (
-          <span className="capsule bg-glow text-ink absolute top-3 left-3 px-3 py-1 text-xs font-semibold">
-            −{Math.round((1 - Number(product.price) / Number(product.regularPrice)) * 100)}%
-          </span>
-        ) : null}
+        <span className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+          {sale ? (
+            <span className="capsule bg-glow text-ink px-2.5 py-1 text-xs font-semibold">
+              −{Math.round((1 - Number(product.price) / Number(product.regularPrice)) * 100)}%
+            </span>
+          ) : null}
+          {badges.map((b) => (
+            <span
+              key={b}
+              className="capsule text-ink-soft bg-mineral/90 px-2.5 py-1 text-xs font-medium backdrop-blur"
+            >
+              {b}
+            </span>
+          ))}
+        </span>
       </Link>
       <div className="flex flex-1 flex-col gap-1 px-1">
         {product.brand ? <p className="text-moss text-xs">{product.brand.name}</p> : null}
@@ -56,6 +69,7 @@ export function ProductCard({
                 formatPrice(product.price)
               )}
             </span>
+            {perUnit ? <span className="tabular text-moss text-xs">{perUnit}</span> : null}
           </div>
           <QuickAdd
             productId={product.id}

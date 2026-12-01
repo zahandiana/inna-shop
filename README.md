@@ -92,6 +92,18 @@ prin axa `SHRP` a fontului — singura animație automată a paginii.
 Cele 22 de categorii sunt grupate în 4 lumi (Cămară, Sănătate, Îngrijire, Casă) în
 `src/lib/worlds.ts`. Tokenurile sunt în `src/app/globals.css`.
 
+## Conformitate (de completat înainte de lansare)
+
+- **Datele firmei** în footer: completează `NEXT_PUBLIC_COMPANY_*` în `.env` (denumire, CUI,
+  Reg. Com., adresă, e-mail, telefon).
+- **Pictograma ANPC SAL** (250×50 px, link către reclamatiisal.anpc.ro): acum e un
+  substitut text în `src/components/site-footer.tsx` — înlocuiește-l cu imaginea oficială de pe anpc.ro.
+- **Prețul de referință la reduceri**: prețul tăiat trebuie să fie cel mai mic preț din ultimele
+  30 de zile. Acum se afișează prețul „regular” din WooCommerce — urmează un istoric de prețuri.
+- **Butonul de retragere** (OUG 18/2026): se implementează odată cu contul de client / comenzile.
+- Prețul unitar (RON/kg, RON/l, RON/capsulă) e calculat din numele produsului
+  (`src/lib/product-facts.ts`).
+
 ## Imagini
 
 Implicit, imaginile se servesc de pe vechiul site (cât e online). După

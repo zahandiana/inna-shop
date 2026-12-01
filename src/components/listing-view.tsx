@@ -1,9 +1,8 @@
 import Link from "next/link";
+import { countLabel } from "@/lib/format";
 import { EmptyState, Pagination, SortBar, withParams } from "@/components/listing";
 import { GridSkeleton, ProductGrid } from "@/components/product-card";
 import { getListing, getListingBrands, parseSort } from "@/lib/queries";
-
-const nf = new Intl.NumberFormat("ro-RO");
 
 type Crumb = { label: string; href?: string };
 
@@ -56,8 +55,7 @@ export async function ListingView({
             {title}
           </h1>
           <p className="tabular text-moss pb-1">
-            <span className="text-ink text-xl font-semibold">{nf.format(total)}</span>{" "}
-            {total === 1 ? "produs" : "produse"}
+            {countLabel(total, "produs", "produse")}
             {activeBrand ? ` de la ${activeBrand.name}` : ""}
           </p>
         </div>

@@ -39,10 +39,13 @@ export function QuickAdd({ disabled, ...item }: Props) {
         e.preventDefault();
         cart.add(item, 1);
       }}
-      className="capsule bg-ink text-porcelain hover:bg-glow hover:text-ink grid size-10 shrink-0 place-items-center text-xl leading-none transition-colors disabled:hidden"
+      className="capsule bg-ink text-porcelain hover:bg-glow hover:text-ink inline-flex h-10 shrink-0 items-center justify-center gap-1.5 px-3 text-sm font-medium transition-colors disabled:hidden sm:px-4"
       aria-label={`Adaugă în coș: ${item.name}`}
     >
-      +
+      <span aria-hidden className="text-lg leading-none">
+        +
+      </span>
+      <span className="hidden sm:inline">Adaugă</span>
     </button>
   );
 }

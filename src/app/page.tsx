@@ -2,8 +2,10 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { GridSkeleton, ProductGrid } from "@/components/product-card";
-import { formatPrice, mediaUrl } from "@/lib/format";
+import { CategoryTiles, TrustStrip } from "@/components/store-info";
+import { countLabel, formatPrice, mediaUrl } from "@/lib/format";
 import {
+  getBestSellers,
   getCategoriesWithCounts,
   getLatestProducts,
   getListing,
@@ -12,22 +14,39 @@ import {
 import { productPath, worldPath } from "@/lib/urls";
 import { NEEDS, WORLDS, worldOfCategory } from "@/lib/worlds";
 
-const nf = new Intl.NumberFormat("ro-RO");
-
 export default function HomePage() {
   return (
     <div className="flex flex-col gap-20">
-      <Banner />
+      <div className="flex flex-col gap-4">
+        <Banner />
+        <Suspense fallback={<div className="h-24" />}>
+          <TrustStrip />
+        </Suspense>
+      </div>
+
+      <section aria-labelledby="categorii">
+        <ShelfHeader
+          id="categorii"
+          title="Cumpără pe categorii"
+          href="/cautare/"
+          linkLabel="Caută în tot magazinul"
+        />
+        <Suspense
+          fallback={<div className="bg-mineral-deep h-64 animate-pulse rounded-[1.75rem]" />}
+        >
+          <CategoryTiles />
+        </Suspense>
+      </section>
+
+      <Suspense fallback={<ShelfSkeleton title="Cele mai vândute" />}>
+        <BestSellers />
+      </Suspense>
 
       {WORLDS.map((w) => (
         <Suspense key={w.key} fallback={<ShelfSkeleton title={w.name} />}>
           <Shelf worldKey={w.key} />
         </Suspense>
       ))}
-
-      <Suspense fallback={<ShelfSkeleton title="Adăugate recent" />}>
-        <Latest />
-      </Suspense>
 
       <section aria-labelledby="branduri">
         <h2 id="branduri" className="mb-6 text-2xl font-semibold sm:text-3xl">
@@ -130,7 +149,7 @@ function ShelfHeader({
 }) {
   return (
     <header className="border-lichen mb-6 flex items-end justify-between gap-4 border-b pb-4">
-      <div className="flex items-baseline gap-3">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 id={id} className="text-2xl font-semibold sm:text-3xl">
           {title}
         </h2>
@@ -141,7 +160,8 @@ function ShelfHeader({
           href={href}
           className="capsule hover:bg-ink hover:text-porcelain inline-flex h-10 shrink-0 items-center px-4 text-sm font-medium shadow-[inset_0_0_0_1px_var(--color-lichen)] transition-colors"
         >
-          {linkLabel}
+          <span className="sm:hidden">Vezi tot</span>
+          <span className="max-sm:hidden">{linkLabel}</span>
         </Link>
       ) : null}
     </header>
@@ -157,7 +177,7 @@ function ShelfSkeleton({ title }: { title: string }) {
   );
 }
 
-/** Un „raft” pe lume: cele mai bune 4 produse + link către toată lumea. */
+/** Un „raft” pe lume: cele mai noi 4 produse + link către toată lumea. */
 async function Shelf({ worldKey }: { worldKey: string }) {
   await connection();
   const w = WORLDS.find((x) => x.key === worldKey)!;
@@ -167,15 +187,15 @@ async function Shelf({ worldKey }: { worldKey: string }) {
   if (!cats.length) return null;
   const { items, total } = await getListing(
     cats.map((c) => c.id),
-    { page: 1, sort: "recomandate", pageSize: 4 },
+    { page: 1, sort: "noutati", pageSize: 4 },
   );
   if (!items.length) return null;
   return (
     <section aria-labelledby={`raft-${w.key}`}>
       <ShelfHeader
         id={`raft-${w.key}`}
-        title={w.name}
-        meta={`${nf.format(total)} produse`}
+        title={`Nou în ${w.name}`}
+        meta={countLabel(total, "produs", "produse")}
         href={worldPath(w.key)}
         linkLabel={`Vezi tot din ${w.name}`}
       />
@@ -184,13 +204,13 @@ async function Shelf({ worldKey }: { worldKey: string }) {
   );
 }
 
-async function Latest() {
+async function BestSellers() {
   await connection();
-  const products = await getLatestProducts(4);
+  const products = await getBestSellers(8);
   if (!products.length) return null;
   return (
-    <section aria-labelledby="noi">
-      <ShelfHeader id="noi" title="Adăugate recent" />
+    <section aria-labelledby="vandute">
+      <ShelfHeader id="vandute" title="Cele mai vândute" />
       <ProductGrid products={products} />
     </section>
   );

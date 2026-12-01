@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { CategorySidebar } from "@/components/category-nav";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { AnnouncementBar } from "@/components/store-info";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -30,6 +31,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Sari la conținut
         </a>
+        <Suspense fallback={<div className="bg-ink h-9" />}>
+          <AnnouncementBar />
+        </Suspense>
         <SiteHeader />
         <div className="mx-auto grid w-full max-w-[96rem] flex-1 gap-8 px-4 pt-6 sm:px-8 lg:grid-cols-[15.5rem_minmax(0,1fr)] lg:gap-10">
           <aside className="no-scrollbar sticky top-24 hidden h-[calc(100dvh-7rem)] overflow-y-auto pb-10 lg:block">

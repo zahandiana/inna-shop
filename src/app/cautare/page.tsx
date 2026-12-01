@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { countLabel } from "@/lib/format";
 import { Suspense } from "react";
 import { EmptyState, Pagination, SortBar } from "@/components/listing";
 import { GridSkeleton, ProductGrid } from "@/components/product-card";
@@ -11,8 +12,6 @@ export const metadata: Metadata = {
   title: "Caută",
   robots: { index: false },
 };
-
-const nf = new Intl.NumberFormat("ro-RO");
 
 export default function SearchPage({ searchParams }: PageProps<"/cautare">) {
   return (
@@ -50,10 +49,7 @@ async function Results({ searchParams }: Pick<PageProps<"/cautare">, "searchPara
     <section className="flex flex-col gap-8">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <h1 className="text-[clamp(2rem,4.5vw,3.75rem)] leading-none font-semibold">„{q}”</h1>
-        <p className="tabular text-moss">
-          <span className="text-ink text-2xl font-semibold">{nf.format(total)}</span>{" "}
-          {total === 1 ? "rezultat" : "rezultate"}
-        </p>
+        <p className="tabular text-moss">{countLabel(total, "rezultat", "rezultate")}</p>
       </header>
       {items.length ? (
         <>
