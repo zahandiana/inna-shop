@@ -121,16 +121,13 @@ function CartDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
                 <span className="tabular text-2xl font-semibold">{formatPrice(subtotal)}</span>
               </div>
               <p className="text-moss mt-1 text-sm">Costul livrării se calculează la finalizare.</p>
-              <button
-                type="button"
-                disabled
-                className="capsule bg-ink text-porcelain mt-4 h-12 w-full text-sm font-medium disabled:opacity-40"
+              <Link
+                href="/checkout/"
+                onClick={onClose}
+                className="capsule bg-ink text-porcelain hover:bg-ink-soft mt-4 flex h-12 w-full items-center justify-center text-sm font-medium"
               >
                 Finalizează comanda
-              </button>
-              <p className="text-moss mt-2 text-center text-xs">
-                Finalizarea comenzii online e în lucru.
-              </p>
+              </Link>
             </footer>
           </>
         )}

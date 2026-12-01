@@ -302,6 +302,13 @@ export const orders = pgTable(
     customerNote: text("customer_note"),
     /** Meta-uri de plugin (SmartBill: serie/număr factură, Colete Online: AWB etc.) */
     meta: jsonb("meta"),
+    /** Cheie aleatoare pentru linkul privat al comenzii (clienți fără cont). */
+    orderKey: varchar("order_key", { length: 64 }).unique(),
+    /** Comenzi plasate pe site-ul nou (nu importate din WordPress). */
+    source: varchar("source", { length: 20 }).notNull().default("wordpress"),
+    /** Cererea clientului de retragere din contract (OUG 18/2026 — butonul de retragere). */
+    withdrawalRequestedAt: timestamp("withdrawal_requested_at", { withTimezone: true }),
+    ip: varchar("ip", { length: 64 }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     completedAt: timestamp("completed_at", { withTimezone: true }),
     wpRaw: jsonb("wp_raw"),
@@ -603,6 +610,10 @@ export type Address = {
   firstName?: string;
   lastName?: string;
   company?: string;
+  /** Cod fiscal (persoană juridică) */
+  cui?: string;
+  /** Nr. Registrul Comerțului */
+  regCom?: string;
   address1?: string;
   address2?: string;
   city?: string;
