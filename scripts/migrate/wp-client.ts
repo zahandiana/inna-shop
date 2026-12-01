@@ -7,7 +7,12 @@
 import { z } from "zod";
 
 const EnvSchema = z.object({
-  WP_URL: z.url().transform((u) => u.replace(/\/+$/, "")),
+  // Acceptă și greșeli frecvente: „https://site.ro/wp-admin”, „.../wp-json”, slash final.
+  WP_URL: z
+    .url()
+    .transform((u) =>
+      u.replace(/\/(wp-admin|wp-json|wp-login\.php)(\/.*)?$/i, "").replace(/\/+$/, ""),
+    ),
   WC_CONSUMER_KEY: z.string().startsWith("ck_").optional(),
   WC_CONSUMER_SECRET: z.string().startsWith("cs_").optional(),
   WP_USERNAME: z.string().min(1).optional(),
@@ -92,7 +97,7 @@ export class WpClient {
           const body = await res.text();
           throw new Error(`HTTP ${res.status} la ${redact(url)}\n${body.slice(0, 500)}`);
         }
-        const data = (await res.json()) as T;
+        const data = (await parseJson(res, url)) as T;
         return {
           data,
           totalPages: Number(res.headers.get("x-wp-totalpages") ?? 1),
@@ -152,6 +157,21 @@ function redact(url: URL) {
   if (u.searchParams.has("consumer_secret")) u.searchParams.set("consumer_secret", "***");
   if (u.searchParams.has("consumer_key")) u.searchParams.set("consumer_key", "***");
   return u.toString();
+}
+
+/** Parsează JSON cu un mesaj clar când serverul întoarce HTML (login, firewall, URL greșit). */
+export async function parseJson(res: Response, url: URL | string): Promise<unknown> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch {
+    const hint = /<!doctype|<html/i.test(text)
+      ? "Serverul a răspuns cu o pagină HTML în loc de JSON. Verifică WP_URL în .env (ex. https://innashop.ro, fără /wp-admin) și că REST API-ul nu e blocat de un plugin de securitate / firewall."
+      : "Răspunsul nu este JSON valid.";
+    throw new Error(
+      `${hint}\nURL: ${redact(new URL(url))}\nÎnceput răspuns: ${text.slice(0, 200)}`,
+    );
+  }
 }
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

@@ -49,7 +49,8 @@ async function main() {
     console.error(
       `Pași necunoscuți: ${unknown.join(", ")}\nDisponibili: ${Object.keys(STEPS).join(", ")}`,
     );
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   const env = loadWpEnv();
@@ -71,7 +72,8 @@ async function main() {
   );
   if (needsWc && !wp.hasWcAuth()) {
     console.error("Lipsesc WC_CONSUMER_KEY / WC_CONSUMER_SECRET în .env (vezi .env.example).");
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   console.log(`\nMigrare din ${env.WP_URL} — pași: ${selected.join(" → ")}\n`);
@@ -106,7 +108,13 @@ async function main() {
   }
 
   await pool.end();
-  process.exit(failed ? 1 : 0);
+  // Fără process.exit(): pe Windows o ieșire bruscă cu conexiuni deschise
+  // declanșează „Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)”.
+  process.exitCode = failed ? 1 : 0;
 }
 
-main();
+main().catch(async (e) => {
+  console.error((e as Error).message ?? e);
+  await pool.end().catch(() => {});
+  process.exitCode = 1;
+});

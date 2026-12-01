@@ -4,18 +4,17 @@
  */
 import { writeFile } from "node:fs/promises";
 import type { Ctx, StepResult } from "../context";
+import { parseJson } from "../wp-client";
 
 export async function audit({ wp }: Ctx): Promise<StepResult> {
   const report: Record<string, unknown> = { site: wp.baseUrl, at: new Date().toISOString() };
   const counts: StepResult = {};
 
-  const index = await fetch(wp.baseUrl + "/wp-json/").then(
-    (r) =>
-      r.json() as Promise<{
-        name: string;
-        namespaces: string[];
-      }>,
-  );
+  const indexUrl = wp.baseUrl + "/wp-json/";
+  const index = (await parseJson(await fetch(indexUrl), indexUrl)) as {
+    name: string;
+    namespaces: string[];
+  };
   report.name = index.name;
   report.namespaces = index.namespaces;
 
